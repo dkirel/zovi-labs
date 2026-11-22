@@ -49,6 +49,8 @@ It is standalone: do not import from or reference any other repository.
   Never commit or push directly to `master`.
 - `master` is only updated by merging `develop` for a production release, and only when asked.
 - Before finishing any task: run `make lint` and `make test` and fix failures.
+- Runtime baselines for pipelines live in `docs/benchmarks/` (e.g. `forecasting-runtimes.md`).
+  Check them before judging whether a run is slow, and add a row after every full run you do.
 - When adding a project, register it in the root uv workspace and add it to CI path filters.
 - After opening a pull request, always watch it (subscribe to its activity) and fix CI
   failures and review feedback until it is green and ready to merge. Do this without being asked.
