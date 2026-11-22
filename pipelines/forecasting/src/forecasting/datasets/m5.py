@@ -28,25 +28,45 @@ class M5Config(BaseModel):
     item_selection: Literal["top_volume", "random"] = "top_volume"
     seed: int = 42
     start_date: str | None = None
-    holdout_periods: int = Field(
-        default=30,
-        ge=0,
-        description="days cut from the end of the target so future features cover the horizon",
+    holdout_periods: int | Literal["auto"] = Field(
+        default="auto",
+        description=(
+            "days cut from the end of the target so real future features cover the horizon; "
+            "'auto' = the horizon. Must be at least the horizon."
+        ),
     )
 
+    def resolve_holdout(self, horizon: int) -> int:
+        """Holdout length for ``horizon``; fails if future features couldn't cover it.
 
-def load_m5(cfg: M5Config, raw_dir: Path) -> SourceData:
+        M5 has 28 days of calendar and prices past the last sales day, so the target must end
+        at least ``horizon - 28`` days early; holding out the full horizon keeps it simple and
+        leaves those days as genuine unseen actuals.
+        """
+        if self.holdout_periods == "auto":
+            return horizon
+        if self.holdout_periods < horizon:
+            raise ValueError(
+                f"m5.holdout_periods={self.holdout_periods} is shorter than the horizon "
+                f"({horizon}); future features would not cover the horizon. Use 'auto' or a "
+                f"value >= {horizon}."
+            )
+        return self.holdout_periods
+
+
+def load_m5(cfg: M5Config, raw_dir: Path, horizon: int) -> SourceData:
     from datasetsforecast.m5 import M5  # imported lazily: only needed for real runs
 
     raw_dir.mkdir(parents=True, exist_ok=True)
     y_df, x_df, s_df = M5.load(directory=str(raw_dir))
-    return prepare_m5(y_df, x_df, s_df, cfg)
+    return prepare_m5(y_df, x_df, s_df, cfg, horizon)
 
 
 def prepare_m5(
-    y_df: pd.DataFrame, x_df: pd.DataFrame, s_df: pd.DataFrame, cfg: M5Config
+    y_df: pd.DataFrame, x_df: pd.DataFrame, s_df: pd.DataFrame, cfg: M5Config, horizon: int
 ) -> SourceData:
     """Select the subset, map features, and rename ids to ``state/store/dept/item``."""
+    holdout = cfg.resolve_holdout(horizon)
     meta = s_df.astype({c: str for c in ["unique_id", "cat_id", *M5_HIERARCHY]})
     meta = meta[(meta["cat_id"] == cfg.category) & meta["store_id"].isin(cfg.stores)]
     if meta.empty:
@@ -62,8 +82,8 @@ def prepare_m5(
     y["ds"] = pd.to_datetime(y["ds"])
     if cfg.start_date:
         y = y[y["ds"] >= pd.Timestamp(cfg.start_date)]
-    if cfg.holdout_periods:
-        last = y["ds"].max() - pd.Timedelta(days=cfg.holdout_periods)
+    if holdout:
+        last = y["ds"].max() - pd.Timedelta(days=holdout)
         y = y[y["ds"] <= last]
 
     x = x_df.astype({"unique_id": str})

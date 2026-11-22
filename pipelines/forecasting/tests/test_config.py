@@ -87,3 +87,9 @@ def test_output_validation(make_params_fn: Any) -> None:
     params["output"] = {"quantiles": [1.5], "interval_levels": [80]}
     with pytest.raises(ValidationError):
         RunConfig.from_params(params)
+
+
+def test_use_features_rejects_non_boolean(make_params_fn: Any) -> None:
+    with pytest.raises(ValueError, match="expected a boolean"):
+        RunConfig.from_params(make_params_fn(use_features="maybe"))
+    assert RunConfig.from_params(make_params_fn(use_features=0)).features == []

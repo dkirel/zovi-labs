@@ -1,9 +1,11 @@
 # Outputs are partitioned per run: <layer>/<dataset>/<frequency>/<features|univariate>/...
-# The runtime_params defaults below must match parameters.yml (dataset, frequency, use_features).
+# The partition comes from the resolved run config (forecasting.run_context), i.e. from the same
+# parameters the nodes use: parameters*.yml, conf/local overrides and --params. "features" means
+# features are actually used (declared for the dataset and use_features on).
 # Intermediate frames inside a pipeline are in-memory (Kedro default) and not listed here.
 
-_run: ${runtime_params:dataset,synthetic}/${runtime_params:frequency,daily}/${features_tag:${runtime_params:use_features,true}}
-_raw: data/01_raw/${runtime_params:dataset,synthetic}
+_run: ${run:partition}
+_raw: data/01_raw/${run:dataset}
 
 _parquet: &parquet
   type: pandas.ParquetDataset

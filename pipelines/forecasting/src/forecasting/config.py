@@ -42,9 +42,19 @@ class FrequencyConfig(_Strict):
     backtest: BacktestConfig
 
     @property
+    def backtest_span(self) -> int:
+        """Periods held out by the earliest backtest fold: ``h + step × (n_windows − 1)``."""
+        return self.horizon + self.backtest.step_size * (self.backtest.n_windows - 1)
+
+    @property
     def min_history(self) -> int:
-        """Minimum observations per series for the configured backtest."""
-        return self.horizon * self.backtest.n_windows + 2 * self.season_length
+        """Minimum observations per series: the backtest span plus two seasons of training data.
+
+        Equals ``horizon × n_windows + 2 × season_length`` when ``step_size == horizon``.
+        Models that need more training data (conformal intervals, long lags) are checked per
+        series and model by the backends (``min_train_length``) and skipped up front.
+        """
+        return self.backtest_span + 2 * self.season_length
 
 
 class OutputConfig(_Strict):

@@ -24,7 +24,10 @@ mlflow ui --backend-store-uri sqlite:///pipelines/forecasting/mlflow.db   # brow
 Or from this folder: `uv run kedro run --params "dataset=synthetic,frequency=daily,use_features=true"`.
 
 Outputs land in git-ignored `data/`, partitioned per run as
-`data/<layer>/<dataset>/<frequency>/<features|univariate>/`:
+`data/<layer>/<dataset>/<frequency>/<features|univariate>/`. The partition comes from the same
+resolved run config the nodes use (`parameters*.yml`, `conf/local` and `--params`), so changing
+the run selectors in a parameters file moves the outputs too. `features` means features are
+actually used: a dataset that declares none is always `univariate`.
 
 | Output | Path |
 |---|---|
@@ -51,6 +54,18 @@ Parquet outputs of the previous one.
 Design rules: no Python loops over series in modeling or evaluation (vectorized library calls
 and groupby operations only); a failing series × model is logged and skipped, never fatal; no
 parameters in code (everything is in `conf/base/`).
+
+Failures are handled in two layers, both recorded in `failures.parquet` (`unique_id, model,
+stage, error`):
+1. **Up front:** each adapter knows how much training data each model needs
+   (`min_train_length`): conformal intervals need `conformal_windows × h + 1` points, mlforecast
+   needs `max_lag + 1` (plus `conformal_windows × h` with intervals), and seasonal models need a
+   full season. A (series, model) pair whose training data in the earliest backtest fold is
+   shorter is skipped before calling the library, with an `insufficient history: …` reason. The
+   series still gets every model it can support. When every series fits every model, each
+   library runs as a single call.
+2. **Unexpected errors:** if a library call still raises, it is retried per model, and then the
+   series set is bisected to isolate the failing series.
 
 ## Configuration
 
@@ -87,6 +102,10 @@ Put machine-specific overrides (e.g. an MLflow server) in `conf/local/`, which i
    `parameters_datasets.yml[<name>]`, the run config and the raw cache dir (`data/01_raw`).
 3. Add its features (or `[]`) to `parameters_features.yml`, then
    `kedro run --params dataset=<name>`.
+
+For M5, the last `holdout_periods` days of sales are cut from the target, so the real calendar
+and price data cover the forecast horizon. The default `auto` uses the horizon, and an explicit
+value shorter than the horizon is rejected.
 
 The Favorita entry is a stub that shows where this goes.
 
@@ -154,8 +173,10 @@ metric was used.
 Config only. Add an entry to `parameters_frequency.yml`, e.g.
 `weekly: {freq: W-MON, horizon: 13, season_length: 52, backtest: {n_windows: 3, step_size: 13}}`,
 and run with `--params frequency=weekly` (with data at that frequency). Every series needs at
-least `horizon × n_windows + 2 × season_length` observations after trimming; shorter series are
-dropped or flagged (`ingestion.short_history`) and listed in the ingestion report. Resampling
+least `h + step_size × (n_windows − 1) + 2 × season_length` observations after trimming (this
+equals `horizon × n_windows + 2 × season_length` when `step_size == horizon`). Shorter series are
+dropped or flagged (`ingestion.short_history`) and listed in the ingestion report. Models that
+need more training data are skipped per series up front (see the design rules above). Resampling
 from a finer source frequency (e.g. daily → monthly, target summed and features by their `agg`)
 lands with the monthly work.
 

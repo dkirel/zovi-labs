@@ -1,5 +1,6 @@
 # Each run selects one with `--params frequency=<name>`. Adding a frequency is config-only.
-# min history per series = horizon * n_windows + 2 * season_length (after trimming leading zeros)
+# min history per series = horizon + step_size * (n_windows - 1) + 2 * season_length
+# (after trimming leading zeros); models needing more data are skipped per series up front.
 frequencies:
   daily:   {freq: D,  horizon: 30, season_length: 7,  backtest: {n_windows: 3, step_size: 30}}
   monthly: {freq: MS, horizon: 12, season_length: 12, backtest: {n_windows: 3, step_size: 12}}

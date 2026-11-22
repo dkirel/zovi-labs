@@ -11,7 +11,7 @@ import pandas as pd
 from mlforecast import MLForecast
 from mlforecast.utils import PredictionIntervals
 
-from forecasting.columns import CUTOFF, ID
+from forecasting.columns import CUTOFF
 from forecasting.config import ModelSpec, RunConfig
 from forecasting.models._common import (
     BackendBase,
@@ -21,7 +21,7 @@ from forecasting.models._common import (
     subset,
 )
 from forecasting.models.base import merge_exog, wide_to_standard
-from forecasting.models.failures import CallResult, IsolatedResult, LibraryCall, run_isolated
+from forecasting.models.failures import CallResult
 from forecasting.models.registry import import_object, register_backend, resolve_params
 
 #: Keys allowed in a model's ``features:`` block, passed straight to ``MLForecast``.
@@ -72,21 +72,16 @@ class MLForecastBackend(BackendBase):
             num_threads=self.n_jobs,
         )
 
-    def _run_groups(
-        self, call: LibraryCall, stage: str, ids: list[str], fitted: bool
-    ) -> pd.DataFrame:
-        groups: dict[str, list[ModelSpec]] = {}
-        for spec in self.specs:
-            groups.setdefault(_feature_key(spec), []).append(spec)
-        merged = IsolatedResult()
-        for group in groups.values():  # one per distinct feature spec (usually one)
-            res = run_isolated(
-                call, group, ids, stage=stage, enabled=self.run.failure_isolation.enabled
-            )
-            merged.predictions += res.predictions
-            merged.fitted += res.fitted
-            merged.failures += res.failures
-        return self._finish(merged, stage, fitted)
+    def group_key(self, spec: ModelSpec) -> str:
+        return _feature_key(spec)
+
+    def min_train_length(self, spec: ModelSpec, h: int) -> int:
+        """Lags need ``max_lag + 1`` rows; conformal intervals add ``conformal_windows × h``."""
+        lags = (spec.features or {}).get("lags") or [0]
+        need = max(int(lag) for lag in lags) + 1
+        if self._levels() is not None:
+            need += self.run.intervals.conformal_windows * h
+        return need
 
     def cross_validate(
         self,
@@ -122,7 +117,8 @@ class MLForecastBackend(BackendBase):
                 fv = fitted_to_standard(raw, names)
             return CallResult(wide_to_standard(as_pandas(wide), names, self.run.output), fv)
 
-        return self._run_groups(call, "cross_validate", sorted(data[ID].unique()), fitted)
+        span = h + (step_size or h) * (n_windows - 1)
+        return self._execute(call, data, h, span, "cross_validate", fitted)
 
     def forecast(
         self,
@@ -152,4 +148,4 @@ class MLForecastBackend(BackendBase):
             )
             return CallResult(wide_to_standard(as_pandas(wide), names, self.run.output), fv)
 
-        return self._run_groups(call, "forecast", sorted(data[ID].unique()), fitted)
+        return self._execute(call, data, h, 0, "forecast", fitted)

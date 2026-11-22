@@ -23,7 +23,7 @@ def synthetic_source(params: dict[str, Any], run: RunConfig, raw_dir: Path) -> S
 
 @register_source("m5")
 def m5_source(params: dict[str, Any], run: RunConfig, raw_dir: Path) -> SourceData:
-    return load_m5(M5Config(**params), raw_dir / "m5")
+    return load_m5(M5Config(**params), raw_dir / "m5", horizon=run.source_frequency.horizon)
 
 
 @register_source("favorita")

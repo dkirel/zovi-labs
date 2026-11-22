@@ -10,35 +10,43 @@ from kedro.framework.hooks import hook_impl
 from kedro.pipeline.node import Node
 
 from forecasting.config import RunConfig
+from forecasting.run_context import set_active_run
 
 logger = logging.getLogger(__name__)
 
 
-class MlflowRunTagsHook:
-    """Tag the kedro-mlflow run with dataset, frequency and whether features were used.
+class RunContextHook:
+    """Resolve the run config once per session; drive catalog paths and MLflow tags from it.
 
-    kedro-mlflow starts the run in ``before_pipeline_run``; tags are set on the first node so
+    ``after_context_created`` runs before the catalog is built, so the catalog's ``${run:...}``
+    paths use the same dataset / frequency / feature mode as the nodes. Invalid parameters fail
+    here, before any node runs.
+
+    kedro-mlflow starts its run in ``before_pipeline_run``; tags are set on the first node so
     they land on that run regardless of hook ordering.
     """
 
     def __init__(self) -> None:
-        self._params: dict[str, Any] | None = None
+        self._run: RunConfig | None = None
         self._tagged = False
 
     @hook_impl
     def after_context_created(self, context: Any) -> None:
-        self._params = dict(context.params)
+        self._run = RunConfig.from_params(context.params)
+        set_active_run(self._run)
         self._tagged = False
+        logger.info(
+            "Run: dataset=%s frequency=%s features=%s",
+            self._run.dataset,
+            self._run.frequency.name,
+            self._run.feature_names or "none",
+        )
 
     @hook_impl
     def before_node_run(self, node: Node) -> None:
-        if self._tagged or self._params is None or mlflow.active_run() is None:
+        if self._tagged or self._run is None or mlflow.active_run() is None:
             return
-        try:
-            run = RunConfig.from_params(self._params)
-        except Exception as exc:  # tagging must never break a run
-            logger.warning("could not resolve run config for MLflow tags: %s", exc)
-            return
+        run = self._run
         mlflow.set_tags(
             {
                 "dataset": run.dataset,

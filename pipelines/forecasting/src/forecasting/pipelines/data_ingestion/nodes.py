@@ -152,7 +152,9 @@ def enforce_history_window(
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Cap history length (optional) and drop or flag series too short for the backtest.
 
-    Minimum history = horizon × n_windows + 2 × season_length, after trimming leading zeros.
+    Minimum history = backtest span (``h + step × (n_windows − 1)``) + 2 × season_length, after
+    trimming leading zeros. Models needing more training data are skipped per series by the
+    backends.
     """
     run = RunConfig.from_params(parameters)
     df = history.sort_values(KEYS, ignore_index=True)
@@ -171,12 +173,11 @@ def enforce_history_window(
     )
     if len(short):
         logger.warning(
-            "%d series have fewer than %d observations (horizon %d × %d windows + 2 × season %d) "
+            "%d series have fewer than %d observations (backtest span %d + 2 × season %d) "
             "and were %s: %s",
             len(short),
             min_len,
-            run.frequency.horizon,
-            run.frequency.backtest.n_windows,
+            run.frequency.backtest_span,
             run.frequency.season_length,
             "dropped" if run.ingestion.short_history == "drop" else "flagged",
             short.index.tolist()[:20],

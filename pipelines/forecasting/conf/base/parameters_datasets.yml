@@ -30,6 +30,7 @@ datasets:
     item_selection: top_volume # top_volume | random
     seed: 42
     start_date: "2014-01-01"   # keep ~2.3 years of daily history
-    holdout_periods: 30        # cut from the target so real future features cover the horizon
+    holdout_periods: auto      # days cut from the target so real future features cover the
+                               # horizon; auto = horizon (an explicit value must be >= horizon)
 
   favorita: {}                 # stub: raises NotImplementedError until wired up

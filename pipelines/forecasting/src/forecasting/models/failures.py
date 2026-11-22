@@ -58,11 +58,17 @@ def run_isolated(
     *,
     stage: str,
     enabled: bool = True,
+    whole_batch: bool = True,
 ) -> IsolatedResult:
-    """Run ``call`` on everything; on error, retry per model and bisect failing series."""
+    """Run ``call`` on ``series_ids``; on error, retry per model and bisect failing series.
+
+    With ``whole_batch=True`` the first call passes ``None`` (all series in the frame, the
+    cheapest path); otherwise it passes ``series_ids`` explicitly.
+    """
     out = IsolatedResult()
+    batch = None if whole_batch else list(series_ids)
     try:
-        out.add(call(specs, None))
+        out.add(call(specs, batch))
         return out
     except Exception as exc:
         if not enabled:
@@ -77,7 +83,7 @@ def run_isolated(
 
     for spec in specs:  # loop over models, error path only
         try:
-            out.add(call([spec], None))
+            out.add(call([spec], batch))
         except Exception as exc:
             logger.warning(
                 "%s: model %r failed on the full batch (%s); isolating failing series",

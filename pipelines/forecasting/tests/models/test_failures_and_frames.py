@@ -149,3 +149,40 @@ def test_merge_exog_rejects_missing_feature_values() -> None:
     with pytest.raises(ValueError, match="missing values"):
         merge_exog(df, X)
     assert list(merge_exog(df, None).columns) == ["unique_id", "ds", "y"]
+
+
+def test_all_models_failing_returns_empty_standard_frame(
+    make_params_fn: Any, history: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sf_models, "ExplodingNaive", _ExplodingNaive, raising=False)
+    params = make_params_fn(use_features=False)
+    params["models"] = [
+        {"name": "exploding", "backend": "statsforecast", "class": "ExplodingNaive"}
+    ]
+    (backend,) = build_backends(RunConfig.from_params(params))
+    df = history[["unique_id", "ds", "y"]].assign(y=SENTINEL)
+    out = backend.forecast(df, 7)
+    assert out.empty
+    assert list(out.columns)[:6] == ["unique_id", "ds", "cutoff", "model", "y", "yhat"]
+    assert set(backend.failures["unique_id"]) == set(df["unique_id"])
+
+
+def test_statsforecast_accepts_dotted_class_path(
+    make_params_fn: Any, history: pd.DataFrame
+) -> None:
+    params = make_params_fn(use_features=False)
+    params["models"] = [
+        {"name": "naive", "backend": "statsforecast", "class": "statsforecast.models.Naive"}
+    ]
+    (backend,) = build_backends(RunConfig.from_params(params))
+    assert set(backend.forecast(history[["unique_id", "ds", "y"]], 7)["model"]) == {"naive"}
+
+
+def test_mlforecast_rejects_unknown_feature_keys(make_params_fn: Any) -> None:
+    params = make_params_fn()
+    params["models"] = [
+        {"name": "lgbm", "backend": "mlforecast", "class": "lightgbm.LGBMRegressor",
+         "features": {"lags": [1], "lag_transforms": {}}}
+    ]  # fmt: skip
+    with pytest.raises(ValueError, match="unsupported features keys"):
+        build_backends(RunConfig.from_params(params))

@@ -109,7 +109,7 @@ def _fake_m5() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
 def test_prepare_m5_subset_features_and_holdout() -> None:
     y_df, x_df, s_df = _fake_m5()
     cfg = M5Config(category="FOODS", stores=["CA_1", "TX_1"], n_items=1, holdout_periods=10)
-    data = prepare_m5(y_df, x_df, s_df, cfg)
+    data = prepare_m5(y_df, x_df, s_df, cfg, horizon=10)
 
     # top-volume item FOODS_1_001 in both stores; HOBBIES and FOODS_1_002 excluded
     assert sorted(data.series_meta["unique_id"]) == [
@@ -131,8 +131,36 @@ def test_prepare_m5_subset_features_and_holdout() -> None:
 def test_prepare_m5_random_selection_and_empty_subset() -> None:
     y_df, x_df, s_df = _fake_m5()
     data = prepare_m5(
-        y_df, x_df, s_df, M5Config(stores=["CA_1"], n_items=1, item_selection="random")
+        y_df, x_df, s_df, M5Config(stores=["CA_1"], n_items=1, item_selection="random"), 7
     )
     assert data.series_meta.shape[0] == 1
     with pytest.raises(ValueError, match="no M5 series"):
-        prepare_m5(y_df, x_df, s_df, M5Config(stores=["WI_9"]))
+        prepare_m5(y_df, x_df, s_df, M5Config(stores=["WI_9"]), 7)
+
+
+def test_m5_holdout_auto_follows_horizon_and_must_cover_it() -> None:
+    y_df, x_df, s_df = _fake_m5()
+    data = prepare_m5(y_df, x_df, s_df, M5Config(stores=["CA_1"], n_items=1), horizon=12)
+    assert data.target["ds"].max() == pd.Timestamp("2016-02-09") - pd.Timedelta(days=12)
+    assert M5Config(holdout_periods=40).resolve_holdout(30) == 40
+    with pytest.raises(ValueError, match="shorter than the horizon"):
+        prepare_m5(y_df, x_df, s_df, M5Config(holdout_periods=5), horizon=30)
+
+
+def test_m5_source_passes_horizon_to_loader(
+    params: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The registered m5 source reads the cache via datasetsforecast (stubbed: no network)."""
+    import datasetsforecast.m5 as dsf_m5
+
+    calls: list[str] = []
+
+    def fake_load(directory: str) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+        calls.append(directory)
+        return _fake_m5()
+
+    monkeypatch.setattr(dsf_m5.M5, "load", staticmethod(fake_load))
+    run = RunConfig.from_params({**params, "dataset": "m5"})
+    data = get_source("m5")({"stores": ["CA_1"], "n_items": 1}, run, tmp_path)
+    assert calls == [str(tmp_path / "m5")]
+    assert data.target["ds"].max() == pd.Timestamp("2016-02-09") - pd.Timedelta(days=7)

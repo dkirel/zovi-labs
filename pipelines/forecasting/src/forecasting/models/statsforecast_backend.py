@@ -13,7 +13,6 @@ import statsforecast.models as sf_models
 from statsforecast import StatsForecast
 from statsforecast.utils import ConformalIntervals
 
-from forecasting.columns import ID
 from forecasting.config import ModelSpec
 from forecasting.models._common import (
     BackendBase,
@@ -23,7 +22,7 @@ from forecasting.models._common import (
     subset,
 )
 from forecasting.models.base import merge_exog, wide_to_standard
-from forecasting.models.failures import CallResult, run_isolated
+from forecasting.models.failures import CallResult
 from forecasting.models.registry import import_object, register_backend, resolve_params
 
 
@@ -61,15 +60,30 @@ class StatsForecastBackend(BackendBase):
 
     name: ClassVar[str] = "statsforecast"
 
+    def _uses_conformal(self, spec: ModelSpec, params: dict[str, Any]) -> bool:
+        if self._levels() is None:
+            return False
+        return self.run.intervals.method == "conformal" or not _has_native_intervals(
+            spec.class_, json.dumps(params, sort_keys=True, default=str)
+        )
+
+    def min_train_length(self, spec: ModelSpec, h: int) -> int:
+        """Conformal intervals need ``conformal_windows × h + 1`` points; seasonal models need
+        at least one full season (e.g. AutoETS)."""
+        params = resolve_params(spec, self.run.frequency)
+        need = 1
+        season = params.get("season_length")
+        if isinstance(season, int):
+            need = max(need, season)
+        if self._uses_conformal(spec, params):
+            need = max(need, self.run.intervals.conformal_windows * h + 1)
+        return need
+
     def _instantiate(self, specs: Sequence[ModelSpec], h: int) -> list[Any]:
         models = []
-        need_intervals = self._levels() is not None
         for spec in specs:
             params = resolve_params(spec, self.run.frequency)
-            conformal = self.run.intervals.method == "conformal" or not _has_native_intervals(
-                spec.class_, json.dumps(params, sort_keys=True, default=str)
-            )
-            if need_intervals and conformal:
+            if self._uses_conformal(spec, params):
                 params["prediction_intervals"] = ConformalIntervals(
                     h=h, n_windows=self.run.intervals.conformal_windows
                 )
@@ -112,14 +126,8 @@ class StatsForecastBackend(BackendBase):
             )
             return CallResult(wide_to_standard(as_pandas(wide), names, self.run.output), fv)
 
-        result = run_isolated(
-            call,
-            self.specs,
-            sorted(data[ID].unique()),
-            stage="cross_validate",
-            enabled=self.run.failure_isolation.enabled,
-        )
-        return self._finish(result, "cross_validate", fitted)
+        span = h + (step_size or h) * (n_windows - 1)
+        return self._execute(call, data, h, span, "cross_validate", fitted)
 
     def forecast(
         self,
@@ -145,11 +153,4 @@ class StatsForecastBackend(BackendBase):
             )
             return CallResult(wide_to_standard(as_pandas(wide), names, self.run.output), fv)
 
-        result = run_isolated(
-            call,
-            self.specs,
-            sorted(data[ID].unique()),
-            stage="forecast",
-            enabled=self.run.failure_isolation.enabled,
-        )
-        return self._finish(result, "forecast", fitted)
+        return self._execute(call, data, h, 0, "forecast", fitted)

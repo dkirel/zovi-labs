@@ -72,3 +72,52 @@ def test_kedro_run_end_to_end(project: tuple[Path, dict[str, Any]], use_features
     assert "metrics.headline_metrics.champion_mean_mase" in runs.columns
     artifacts = {a.path for a in mlflow.MlflowClient().list_artifacts(tags["run_id"], "reports")}
     assert {"reports/leaderboard.parquet", "reports/summary.parquet"} <= artifacts
+
+
+# ----------------------------------------------------------------------------- catalog partition
+def _resolved_paths(path: Path, runtime_params: dict[str, Any] | None = None) -> dict[str, str]:
+    """Build the context through a session (hooks included) and resolve two catalog paths."""
+    bootstrap_project(path)
+    with KedroSession.create(project_path=path, runtime_params=runtime_params) as session:
+        assert isinstance(session, KedroSession)
+        catalog = session.load_context().config_loader["catalog"]
+    return {"raw": catalog["raw_target"]["filepath"], "history": catalog["history"]["filepath"]}
+
+
+def _local_params(path: Path, **extra: Any) -> None:
+    file = path / "conf" / "local" / "parameters.yml"
+    params = yaml.safe_load(file.read_text())
+    params.update(extra)
+    file.write_text(yaml.safe_dump(params))
+
+
+def test_catalog_partition_defaults(project: tuple[Path, dict[str, Any]]) -> None:
+    paths = _resolved_paths(project[0])
+    assert paths["raw"] == "data/01_raw/synthetic/target.parquet"
+    assert paths["history"] == "data/03_primary/synthetic/daily/features/history.parquet"
+
+
+def test_catalog_partition_follows_runtime_params(project: tuple[Path, dict[str, Any]]) -> None:
+    paths = _resolved_paths(project[0], {"dataset": "m5", "use_features": False})
+    assert paths["raw"] == "data/01_raw/m5/target.parquet"
+    assert paths["history"] == "data/03_primary/m5/daily/univariate/history.parquet"
+
+
+def test_catalog_partition_follows_parameter_files(project: tuple[Path, dict[str, Any]]) -> None:
+    """Changing the selectors in a parameters file (not --params) moves the outputs too."""
+    _local_params(project[0], dataset="m5", use_features=False)
+    paths = _resolved_paths(project[0])
+    assert paths["raw"] == "data/01_raw/m5/target.parquet"
+    assert paths["history"] == "data/03_primary/m5/daily/univariate/history.parquet"
+
+
+def test_dataset_without_features_is_univariate(project: tuple[Path, dict[str, Any]]) -> None:
+    """use_features=true on a dataset that declares no features is a univariate run."""
+    _local_params(project[0], features={"synthetic": []})
+    paths = _resolved_paths(project[0], {"use_features": True})
+    assert paths["history"] == "data/03_primary/synthetic/daily/univariate/history.parquet"
+
+
+def test_invalid_parameters_fail_before_any_node(project: tuple[Path, dict[str, Any]]) -> None:
+    with pytest.raises(ValueError, match="unknown frequency"):
+        _resolved_paths(project[0], {"frequency": "hourly"})
