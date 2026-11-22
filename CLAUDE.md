@@ -48,3 +48,5 @@ It is standalone: do not import from or reference any other repository.
 - `main` is only updated by merging `develop` for a release, and only when asked.
 - Before finishing any task: run `make lint` and `make test` and fix failures.
 - When adding a project, register it in the root uv workspace and add it to CI path filters.
+- After opening a pull request, always watch it (subscribe to its activity) and fix CI
+  failures and review feedback until it is green and ready to merge. Do this without being asked.
