@@ -1,0 +1,52 @@
+# CLAUDE.md
+
+## What this repo is
+A monorepo for machine learning pipelines (Kedro), agentic workflows (LangGraph),
+applications that expose them, shared code, and deployment tooling.
+It is standalone: do not import from or reference any other repository.
+
+## Layout
+- `pipelines/`  Kedro projects, one folder per pipeline (created with `kedro new`)
+- `agents/`     LangGraph workflows, one folder per agent
+- `apps/`       User-facing apps (FastAPI services first, UIs later)
+- `shared/`     Common package `workflows_shared`: settings, logging, data access, model/LLM clients
+- `deploy/`     docker-compose, CI/CD, infra (Terraform/K8s later)
+- `docs/`       Design notes and decisions
+
+## Rules
+- Each project is its own installable package with its own `pyproject.toml` and dependencies.
+- Projects may import from `shared/` only. Never import one project from another.
+- Only move code into `shared/` once two or more projects need it.
+- Each project keeps its own Dockerfile next to its code, built from the repo root
+  so `shared/` is included. `deploy/` only orchestrates.
+- Never commit secrets or data. Use `.env` (git-ignored) and keep `.env.example` up to date.
+- Every project has a README covering what it does, how to run it, and how to test it.
+
+## Tooling
+- Python 3.11+, managed with uv as a workspace (root `pyproject.toml` lists all members).
+- Kedro is required for all ML pipelines in `pipelines/`. Do not build pipelines with plain scripts or other orchestrators.
+- LangGraph is required for all agentic workflows in `agents/`.
+- ruff for lint and format, pyright for types, pytest for tests, pre-commit hooks.
+- Docker for containers; Docker Compose in `deploy/` for local multi-service runs.
+- GitHub Actions for CI: lint and test on every PR, path-filtered per project.
+- MLflow (via kedro-mlflow) for experiment tracking; LangSmith or Langfuse for agent tracing.
+- Common commands live in the root Makefile: `make setup`, `make lint`, `make fmt`, `make test`.
+
+## Agent folder convention (agents/<name>/)
+- `graph.py` builds the graph; `state.py` defines state; `nodes.py` holds node functions;
+  `tools.py` holds tools; `prompts/` holds prompt files; `tests/` mocks all LLM calls.
+- Use a checkpointer (SQLite locally, Postgres in deployed environments).
+- Tests must run without network or API keys.
+
+## Pipeline folder convention (pipelines/<name>/)
+- Standard Kedro layout. Config and catalog in `conf/`; local data in git-ignored `data/`.
+- Nodes are pure functions with unit tests. Parameters go in `conf/base/parameters.yml`, never hard-coded.
+
+## Workflow
+- `develop` is the integration branch. Create small feature branches off `develop`
+  and open pull requests into `develop`. Never commit or push directly to `main`.
+- `main` is only updated by merging `develop` for a release, and only when asked.
+- Before finishing any task: run `make lint` and `make test` and fix failures.
+- When adding a project, register it in the root uv workspace and add it to CI path filters.
+- After opening a pull request, always watch it (subscribe to its activity) and fix CI
+  failures and review feedback until it is green and ready to merge. Do this without being asked.

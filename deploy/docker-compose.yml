@@ -1,0 +1,27 @@
+# Local multi-service runs: docker compose -f deploy/docker-compose.yml up
+#
+# How projects get added:
+#   Each app/agent/pipeline keeps its Dockerfile next to its code and is built
+#   from the repo root so shared/ is included, e.g.
+#
+#   my-api:
+#     build:
+#       context: ..
+#       dockerfile: apps/my-api/Dockerfile
+#     env_file: ../.env
+#     ports: ["8000:8000"]
+#     depends_on: [postgres]
+
+services: {}
+#  postgres:
+#    image: postgres:16
+#    environment:
+#      POSTGRES_USER: user
+#      POSTGRES_PASSWORD: password
+#      POSTGRES_DB: zovi
+#    ports: ["5432:5432"]
+#    volumes:
+#      - postgres-data:/var/lib/postgresql/data
+
+# volumes:
+#   postgres-data:

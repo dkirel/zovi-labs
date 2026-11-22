@@ -1,0 +1,64 @@
+# zovi-labs
+
+A monorepo for machine learning pipelines (Kedro), agentic workflows (LangGraph),
+the applications that expose them, shared code, and deployment tooling.
+
+## Layout
+
+| Folder        | What lives there                                                   |
+|---------------|--------------------------------------------------------------------|
+| `pipelines/`  | Kedro projects, one folder per pipeline                            |
+| `agents/`     | LangGraph workflows, one folder per agent                          |
+| `apps/`       | User-facing apps (FastAPI services first, UIs later)               |
+| `shared/`     | `workflows_shared`: settings, logging, data access, model clients  |
+| `deploy/`     | Docker Compose, CI/CD helpers, infra                               |
+| `docs/`       | Design notes and decisions                                         |
+
+Each project is its own package with its own `pyproject.toml`. Projects may import
+from `shared/` only, never from each other. See [CLAUDE.md](CLAUDE.md) for the full rules.
+
+## Prerequisites
+
+- [uv](https://docs.astral.sh/uv/) (installs Python 3.11+ for you)
+- [Docker](https://docs.docker.com/get-docker/) with Docker Compose
+- `make`
+
+## Quickstart
+
+```bash
+cp .env.example .env   # then fill in real values
+make setup             # install all packages, dev tools and pre-commit hooks
+make test              # run the test suite
+```
+
+Other commands: `make lint` (ruff + pyright) and `make fmt` (format and auto-fix).
+
+## Branching model
+
+```
+feature/* ──PR──▶ develop ──release merge──▶ main
+```
+
+- `develop` is the integration branch and the default branch.
+- Create small feature branches off `develop` and open pull requests into `develop`.
+- `main` is only updated by merging `develop` for a release. Never commit to `main` directly.
+- CI runs lint and tests on every pull request into, and every push to, `develop` and `main`.
+
+## Adding a project
+
+**A Kedro pipeline**
+
+1. `cd pipelines && uvx kedro new` and name the project.
+2. Add `"pipelines/<name>"` to `members` in the root `pyproject.toml`.
+3. Run `make setup`.
+4. Add a README and a CI path filter. See [pipelines/README.md](pipelines/README.md).
+
+**A LangGraph agent**
+
+1. Create `agents/<name>/` with its own `pyproject.toml` and the standard files
+   (`graph.py`, `state.py`, `nodes.py`, `tools.py`, `prompts/`, `tests/`).
+2. Add `"agents/<name>"` to `members` in the root `pyproject.toml`.
+3. Run `make setup`.
+4. Add a README and a CI path filter. See [agents/README.md](agents/README.md).
+
+Apps follow the same pattern. See [apps/README.md](apps/README.md).
