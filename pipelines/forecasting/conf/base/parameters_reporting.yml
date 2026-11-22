@@ -1,0 +1,5 @@
+reporting:
+  plot_sample_size: 6     # random series to plot (seeded)
+  plot_seed: 42
+  plot_series: []         # explicit unique_ids to always plot
+  history_tail: 120       # history periods shown before the forecast

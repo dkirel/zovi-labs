@@ -33,6 +33,9 @@ make test              # run the test suite
 
 Other commands: `make lint` (ruff + pyright) and `make fmt` (format and auto-fix).
 
+Pipelines: `make forecast-daily` and `make forecast-m5` run the
+[forecasting pipeline](pipelines/forecasting/README.md) (add `USE_FEATURES=false` for univariate).
+
 ## Branching model
 
 ```

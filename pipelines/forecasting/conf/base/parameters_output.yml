@@ -1,0 +1,5 @@
+output:
+  quantiles: [0.1, 0.5, 0.9]    # used by the optimization pipeline later
+  interval_levels: [80, 95]
+  clip_negative: true           # demand can't be negative: clip yhat, quantiles and bounds at 0
+  contract_version: "1.0"

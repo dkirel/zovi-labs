@@ -1,0 +1,10 @@
+hierarchy:
+  enabled: false                # true once hierarchy support lands (PR 2)
+  levels:                       # top to bottom
+    - [total]
+    - [state_id]
+    - [state_id, store_id]
+    - [state_id, store_id, dept_id]
+    - [state_id, store_id, dept_id, item_id]
+  reconciliation: [BottomUp, TopDown, MinTraceOLS, MinTraceShrink]
+  selection_level: all          # or a specific level name, e.g. total

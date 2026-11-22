@@ -1,0 +1,15 @@
+# Project-specific ignores (common Python/IDE ignores live in the repo root .gitignore).
+
+# Local configuration and credentials
+conf/local/**
+!conf/local/.gitkeep
+conf/**/*credentials*
+
+# Local data, downloads and experiment tracking (never commit data)
+data/
+mlruns/
+mlartifacts/
+mlflow.db
+.telemetry
+.viz
+*.log

@@ -1,0 +1,155 @@
+"""Adapter for Nixtla statsforecast (all its models in one vectorized call)."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Sequence
+from functools import lru_cache
+from typing import Any, ClassVar
+
+import numpy as np
+import pandas as pd
+import statsforecast.models as sf_models
+from statsforecast import StatsForecast
+from statsforecast.utils import ConformalIntervals
+
+from forecasting.columns import ID
+from forecasting.config import ModelSpec
+from forecasting.models._common import (
+    BackendBase,
+    as_pandas,
+    fitted_to_standard,
+    history_exog,
+    subset,
+)
+from forecasting.models.base import merge_exog, wide_to_standard
+from forecasting.models.failures import CallResult, run_isolated
+from forecasting.models.registry import import_object, register_backend, resolve_params
+
+
+def _model_class(class_path: str) -> type:
+    if "." in class_path:
+        return import_object(class_path)
+    return getattr(sf_models, class_path)
+
+
+@lru_cache(maxsize=256)
+def _has_native_intervals(class_path: str, params_json: str) -> bool:
+    """Probe once per (class, params) whether the model computes intervals natively.
+
+    Models like TSB/Croston/ADIDA raise unless constructed with ``prediction_intervals``.
+    """
+    params = json.loads(params_json)
+    season = int(params.get("season_length", 1) or 1)
+    y = np.abs(np.random.default_rng(0).normal(10, 2, max(60, 4 * season + 10)))
+    try:
+        _model_class(class_path)(**params).forecast(y=y, h=2, level=[80])
+    except Exception as exc:  # library raises bare Exception
+        if "prediction_intervals" in str(exc):
+            return False
+    return True
+
+
+@register_backend
+class StatsForecastBackend(BackendBase):
+    """Runs every statsforecast model over every series with one ``StatsForecast`` call.
+
+    Exogenous columns are passed only when features exist; models that support exog
+    (e.g. AutoARIMA) use them, the rest ignore them. Models without native intervals get
+    conformal intervals.
+    """
+
+    name: ClassVar[str] = "statsforecast"
+
+    def _instantiate(self, specs: Sequence[ModelSpec], h: int) -> list[Any]:
+        models = []
+        need_intervals = self._levels() is not None
+        for spec in specs:
+            params = resolve_params(spec, self.run.frequency)
+            conformal = self.run.intervals.method == "conformal" or not _has_native_intervals(
+                spec.class_, json.dumps(params, sort_keys=True, default=str)
+            )
+            if need_intervals and conformal:
+                params["prediction_intervals"] = ConformalIntervals(
+                    h=h, n_windows=self.run.intervals.conformal_windows
+                )
+            models.append(_model_class(spec.class_)(**params, alias=spec.name))
+        return models
+
+    def _sf(self, specs: Sequence[ModelSpec], h: int) -> StatsForecast:
+        return StatsForecast(
+            models=self._instantiate(specs, h), freq=self.run.frequency.freq, n_jobs=self.n_jobs
+        )
+
+    def cross_validate(
+        self,
+        df: pd.DataFrame,
+        h: int,
+        n_windows: int,
+        X: pd.DataFrame | None = None,
+        *,
+        step_size: int | None = None,
+        fitted: bool = False,
+    ) -> pd.DataFrame:
+        data = merge_exog(df, X)
+        levels = self._levels()
+
+        def call(specs: Sequence[ModelSpec], ids: Sequence[str] | None) -> CallResult:
+            sf = self._sf(specs, h)
+            wide = sf.cross_validation(
+                df=subset(data, ids),
+                h=h,
+                n_windows=n_windows,
+                step_size=step_size or h,
+                level=levels,
+                fitted=fitted,
+            )
+            names = [s.name for s in specs]
+            fv = (
+                fitted_to_standard(as_pandas(sf.cross_validation_fitted_values()), names)
+                if fitted
+                else None
+            )
+            return CallResult(wide_to_standard(as_pandas(wide), names, self.run.output), fv)
+
+        result = run_isolated(
+            call,
+            self.specs,
+            sorted(data[ID].unique()),
+            stage="cross_validate",
+            enabled=self.run.failure_isolation.enabled,
+        )
+        return self._finish(result, "cross_validate", fitted)
+
+    def forecast(
+        self,
+        df: pd.DataFrame,
+        h: int,
+        X_future: pd.DataFrame | None = None,
+        *,
+        fitted: bool = False,
+    ) -> pd.DataFrame:
+        data = merge_exog(df, history_exog(df, X_future))
+        levels = self._levels()
+
+        def call(specs: Sequence[ModelSpec], ids: Sequence[str] | None) -> CallResult:
+            sf = self._sf(specs, h)
+            wide = sf.forecast(
+                df=subset(data, ids), h=h, X_df=subset(X_future, ids), level=levels, fitted=fitted
+            )
+            names = [s.name for s in specs]
+            fv = (
+                fitted_to_standard(as_pandas(sf.forecast_fitted_values()), names)
+                if fitted
+                else None
+            )
+            return CallResult(wide_to_standard(as_pandas(wide), names, self.run.output), fv)
+
+        result = run_isolated(
+            call,
+            self.specs,
+            sorted(data[ID].unique()),
+            stage="forecast",
+            enabled=self.run.failure_isolation.enabled,
+        )
+        return self._finish(result, "forecast", fitted)

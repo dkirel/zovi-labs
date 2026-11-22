@@ -1,0 +1,27 @@
+# Run selectors. Override any of these per run, e.g.
+#   kedro run --params "dataset=m5,frequency=daily,use_features=false"
+dataset: synthetic          # synthetic | m5 | favorita (stub); see parameters_datasets.yml
+frequency: daily            # a key of `frequencies` in parameters_frequency.yml
+source_frequency: daily     # frequency of the raw data; resampled to `frequency` when different
+use_features: true          # false forces univariate mode even when features are declared
+
+compute:
+  n_jobs: -1                # passed to every library call and to joblib in diagnostics
+
+ingestion:
+  trim_leading_zeros: true  # drop zeros before each series' first non-zero value
+  gap_fill:
+    target: zero            # zero | nan | ffill
+    features: ffill         # zero | nan | ffill
+  short_history: drop       # drop | flag series shorter than the backtest needs
+  max_history_periods: null # optional cap on history length (most recent N periods)
+
+intervals:
+  method: native            # native (conformal only for models without native intervals) | conformal
+  conformal_windows: 2      # calibration windows for conformal intervals
+
+failure_isolation:
+  enabled: true             # on a failed library call, retry per model and isolate failing series
+
+paths:
+  raw_dir: data/01_raw      # download cache for benchmark datasets (git-ignored)
