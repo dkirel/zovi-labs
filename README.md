@@ -36,13 +36,14 @@ Other commands: `make lint` (ruff + pyright) and `make fmt` (format and auto-fix
 ## Branching model
 
 ```
-feature/* ──PR──▶ develop ──release merge──▶ main
+feature/* ──PR──▶ develop ──release merge──▶ master (production)
 ```
 
-- `develop` is the integration branch and the default branch.
+- `develop` is the main development branch and the default branch.
+- `master` is production. It is only updated by merging `develop` for a release.
+  Never commit to `master` directly.
 - Create small feature branches off `develop` and open pull requests into `develop`.
-- `main` is only updated by merging `develop` for a release. Never commit to `main` directly.
-- CI runs lint and tests on every pull request into, and every push to, `develop` and `main`.
+- CI runs lint and tests on every pull request into, and every push to, `develop` and `master`.
 
 ## Adding a project
 

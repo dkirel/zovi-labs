@@ -43,9 +43,11 @@ It is standalone: do not import from or reference any other repository.
 - Nodes are pure functions with unit tests. Parameters go in `conf/base/parameters.yml`, never hard-coded.
 
 ## Workflow
-- `develop` is the integration branch. Create small feature branches off `develop`
-  and open pull requests into `develop`. Never commit or push directly to `main`.
-- `main` is only updated by merging `develop` for a release, and only when asked.
+- Branches: `develop` is the main development branch (and the default branch);
+  `master` is production. There is no `main` branch; never create one.
+- Create small feature branches off `develop` and open pull requests into `develop`.
+  Never commit or push directly to `master`.
+- `master` is only updated by merging `develop` for a production release, and only when asked.
 - Before finishing any task: run `make lint` and `make test` and fix failures.
 - When adding a project, register it in the root uv workspace and add it to CI path filters.
 - After opening a pull request, always watch it (subscribe to its activity) and fix CI
