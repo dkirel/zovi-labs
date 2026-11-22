@@ -6,6 +6,11 @@ on:
   push:
     branches: [develop, master]
 
+# dorny/paths-filter lists the PR's changed files through the API on pull_request events.
+permissions:
+  contents: read
+  pull-requests: read
+
 jobs:
   # Detect which projects changed. Root tooling changes (pyproject, lockfile, CI) run everything.
   changes:
@@ -78,7 +83,7 @@ jobs:
   # (skipped path-filtered jobs count as passing).
   ci-ok:
     if: always()
-    needs: [lint, test-shared, test-forecasting]
+    needs: [changes, lint, test-shared, test-forecasting]
     runs-on: ubuntu-latest
     steps:
       - name: Check job results
