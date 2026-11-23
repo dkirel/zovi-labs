@@ -91,8 +91,28 @@ class BackendBase:
         return 1
 
     def group_key(self, spec: ModelSpec) -> str:
-        """Models with different keys run in separate library calls."""
-        return ""
+        """Models with different keys run in separate library calls.
+
+        Models that opt out of exog (``use_exog: false``) can't share a call with models that
+        use it, because the exog columns are part of the frame the library sees.
+        """
+        return "exog" if spec.use_exog else "no-exog"
+
+    def exog_view(
+        self,
+        data: pd.DataFrame,
+        x_future: pd.DataFrame | None,
+        specs: Sequence[ModelSpec],
+        ids: Sequence[str] | None,
+    ) -> tuple[pd.DataFrame, pd.DataFrame | None]:
+        """The frames for one library call: exog columns are dropped for ``use_exog: false``."""
+        if specs[0].use_exog:
+            part = subset(data, ids)
+            assert part is not None
+            return part, subset(x_future, ids)
+        part = subset(data[[ID, DS, Y]], ids)
+        assert part is not None
+        return part, None
 
     def plan_calls(
         self, data: pd.DataFrame, h: int, span: int, stage: str

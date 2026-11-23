@@ -18,7 +18,6 @@ from forecasting.models._common import (
     as_pandas,
     fitted_to_standard,
     history_exog,
-    subset,
 )
 from forecasting.models.base import merge_exog, wide_to_standard
 from forecasting.models.failures import CallResult
@@ -73,7 +72,7 @@ class MLForecastBackend(BackendBase):
         )
 
     def group_key(self, spec: ModelSpec) -> str:
-        return _feature_key(spec)
+        return f"{super().group_key(spec)}|{_feature_key(spec)}"
 
     def min_train_length(self, spec: ModelSpec, h: int) -> int:
         """Lags need ``max_lag + 1`` rows; conformal intervals add ``conformal_windows × h``."""
@@ -98,8 +97,9 @@ class MLForecastBackend(BackendBase):
 
         def call(specs: Sequence[ModelSpec], ids: Sequence[str] | None) -> CallResult:
             mlf = self._mlf(specs)
+            part, _ = self.exog_view(data, None, specs, ids)
             wide = mlf.cross_validation(
-                df=subset(data, ids),
+                df=part,
                 h=h,
                 n_windows=n_windows,
                 step_size=step_size or h,
@@ -133,13 +133,14 @@ class MLForecastBackend(BackendBase):
 
         def call(specs: Sequence[ModelSpec], ids: Sequence[str] | None) -> CallResult:
             mlf = self._mlf(specs)
+            part, xf = self.exog_view(data, X_future, specs, ids)
             mlf.fit(
-                subset(data, ids),
+                part,
                 static_features=[],
                 prediction_intervals=self._intervals(h),
                 fitted=fitted,
             )
-            wide = mlf.predict(h=h, X_df=subset(X_future, ids), level=levels)
+            wide = mlf.predict(h=h, X_df=xf, level=levels)
             names = [s.name for s in specs]
             fv = (
                 fitted_to_standard(as_pandas(mlf.forecast_fitted_values()), names)

@@ -28,6 +28,7 @@ class M5Config(BaseModel):
     item_selection: Literal["top_volume", "random"] = "top_volume"
     seed: int = 42
     start_date: str | None = None
+    download_url: str = "https://raw.githubusercontent.com/Nixtla/m5-forecasts/main/datasets/m5.zip"
     holdout_periods: int | Literal["auto"] = Field(
         default="auto",
         description=(
@@ -55,9 +56,14 @@ class M5Config(BaseModel):
 
 
 def load_m5(cfg: M5Config, raw_dir: Path, horizon: int) -> SourceData:
-    from datasetsforecast.m5 import M5  # imported lazily: only needed for real runs
+    # imported lazily: only needed for real runs
+    from datasetsforecast.m5 import M5
+    from datasetsforecast.utils import download_file
 
     raw_dir.mkdir(parents=True, exist_ok=True)
+    files = raw_dir / "m5" / "datasets"
+    if not files.exists():  # same layout datasetsforecast expects; it then skips its download
+        download_file(directory=str(files), source_url=cfg.download_url, decompress=True)
     y_df, x_df, s_df = M5.load(directory=str(raw_dir))
     return prepare_m5(y_df, x_df, s_df, cfg, horizon)
 

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+import warnings
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from functools import lru_cache
 from typing import Any, ClassVar
 
@@ -12,6 +14,7 @@ import pandas as pd
 import statsforecast.models as sf_models
 from statsforecast import StatsForecast
 from statsforecast.utils import ConformalIntervals
+from statsmodels.tools.sm_exceptions import SingularMatrixWarning
 
 from forecasting.config import ModelSpec
 from forecasting.models._common import (
@@ -19,7 +22,6 @@ from forecasting.models._common import (
     as_pandas,
     fitted_to_standard,
     history_exog,
-    subset,
 )
 from forecasting.models.base import merge_exog, wide_to_standard
 from forecasting.models.failures import CallResult
@@ -47,6 +49,20 @@ def _has_native_intervals(class_path: str, params_json: str) -> bool:
         if "prediction_intervals" in str(exc):
             return False
     return True
+
+
+@contextmanager
+def _quiet_arima_init() -> Iterator[None]:
+    """Silence statsmodels' ``SingularMatrixWarning`` from ARIMA's OLS initialisation.
+
+    It fires when an exog column is constant (or collinear with the drift) inside a training
+    window, e.g. an unchanged price. The fit continues and the coefficient is just not
+    identified, so on M5 it produced ~2,000 log lines and no information. The filter is set
+    before the library forks its workers, so it applies there too.
+    """
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", SingularMatrixWarning)
+        yield
 
 
 @register_backend
@@ -110,14 +126,16 @@ class StatsForecastBackend(BackendBase):
 
         def call(specs: Sequence[ModelSpec], ids: Sequence[str] | None) -> CallResult:
             sf = self._sf(specs, h)
-            wide = sf.cross_validation(
-                df=subset(data, ids),
-                h=h,
-                n_windows=n_windows,
-                step_size=step_size or h,
-                level=levels,
-                fitted=fitted,
-            )
+            part, _ = self.exog_view(data, None, specs, ids)
+            with _quiet_arima_init():
+                wide = sf.cross_validation(
+                    df=part,
+                    h=h,
+                    n_windows=n_windows,
+                    step_size=step_size or h,
+                    level=levels,
+                    fitted=fitted,
+                )
             names = [s.name for s in specs]
             fv = (
                 fitted_to_standard(as_pandas(sf.cross_validation_fitted_values()), names)
@@ -142,9 +160,9 @@ class StatsForecastBackend(BackendBase):
 
         def call(specs: Sequence[ModelSpec], ids: Sequence[str] | None) -> CallResult:
             sf = self._sf(specs, h)
-            wide = sf.forecast(
-                df=subset(data, ids), h=h, X_df=subset(X_future, ids), level=levels, fitted=fitted
-            )
+            part, xf = self.exog_view(data, X_future, specs, ids)
+            with _quiet_arima_init():
+                wide = sf.forecast(df=part, h=h, X_df=xf, level=levels, fitted=fitted)
             names = [s.name for s in specs]
             fv = (
                 fitted_to_standard(as_pandas(sf.forecast_fitted_values()), names)

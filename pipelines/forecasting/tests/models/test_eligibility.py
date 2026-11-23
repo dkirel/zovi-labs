@@ -59,7 +59,7 @@ def test_min_train_length_per_model(make_params_fn: Any) -> None:
     b = _backends(make_params_fn())
     sf, mlf = b["statsforecast"], b["mlforecast"]
     specs = {s.name: s for s in sf.specs + mlf.specs}
-    cw = 2
+    cw = RunConfig.from_params(make_params_fn()).intervals.conformal_windows
     assert sf.min_train_length(specs["croston_tsb"], H) == cw * H + 1  # conformal
     assert sf.min_train_length(specs["naive"], H) == 1  # native intervals
     assert sf.min_train_length(specs["seasonal_naive"], H) == 7  # one season

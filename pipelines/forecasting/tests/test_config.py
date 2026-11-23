@@ -3,7 +3,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from forecasting.config import RunConfig
+from forecasting.config import IntervalConfig, RunConfig
 
 
 def test_from_params_resolves_active_frequency_and_features(params: dict[str, Any]) -> None:
@@ -93,3 +93,29 @@ def test_use_features_rejects_non_boolean(make_params_fn: Any) -> None:
     with pytest.raises(ValueError, match="expected a boolean"):
         RunConfig.from_params(make_params_fn(use_features="maybe"))
     assert RunConfig.from_params(make_params_fn(use_features=0)).features == []
+
+
+def test_conformal_windows_default_and_coverage_limits(make_params_fn: Any) -> None:
+    run = RunConfig.from_params(make_params_fn())
+    assert run.intervals.conformal_windows == 10
+    assert IntervalConfig.windows_needed(80) == 4
+    assert IntervalConfig.windows_needed(95) == 19
+    assert run.intervals.max_covered_level() == pytest.approx(100 * 10 / 11)
+
+
+def test_conformal_coverage_warnings(make_params_fn: Any) -> None:
+    params = make_params_fn()
+    params["output"] = {"quantiles": [0.1, 0.9], "interval_levels": [80, 95]}
+    warnings = RunConfig.from_params(params).conformal_coverage_warnings()
+    assert len(warnings) == 1 and "95%" in warnings[0] and ">= 19" in warnings[0]
+    params["intervals"] = {"conformal_windows": 19}
+    assert RunConfig.from_params(params).conformal_coverage_warnings() == []
+    params["intervals"] = {"conformal_windows": 2}
+    assert len(RunConfig.from_params(params).conformal_coverage_warnings()) == 2
+
+
+def test_use_exog_defaults_to_true(make_params_fn: Any) -> None:
+    params = make_params_fn()
+    params["models"][0]["use_exog"] = False
+    models = RunConfig.from_params(params).models
+    assert models[0].use_exog is False and models[1].use_exog is True

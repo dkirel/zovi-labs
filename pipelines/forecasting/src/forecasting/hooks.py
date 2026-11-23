@@ -41,6 +41,8 @@ class RunContextHook:
             self._run.frequency.name,
             self._run.feature_names or "none",
         )
+        for message in self._run.conformal_coverage_warnings():
+            logger.warning("%s (raise intervals.conformal_windows in parameters.yml)", message)
 
     @hook_impl
     def before_node_run(self, node: Node) -> None:

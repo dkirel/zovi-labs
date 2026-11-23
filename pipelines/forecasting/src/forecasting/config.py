@@ -7,6 +7,7 @@ in one place, in code, so each pipeline can run on its own with any ``--params``
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from typing import Any, Literal
 
@@ -84,7 +85,20 @@ class IntervalConfig(_Strict):
     """How intervals are produced: native where available, or conformal for every model."""
 
     method: Literal["native", "conformal"] = "native"
-    conformal_windows: int = Field(default=2, ge=1)
+    conformal_windows: int = Field(default=10, ge=1)
+
+    def max_covered_level(self) -> float:
+        """Highest interval level (%) with a finite-sample conformal coverage guarantee.
+
+        With ``n`` calibration errors per horizon step, the level-``a`` quantile is only
+        guaranteed when ``n >= ceil(1 / (1 - a)) - 1``, i.e. ``a <= n / (n + 1)``.
+        """
+        n = self.conformal_windows
+        return 100.0 * n / (n + 1)
+
+    @staticmethod
+    def windows_needed(level: float) -> int:
+        return math.ceil(1 / (1 - level / 100) - 1e-9) - 1
 
 
 class GapFillConfig(_Strict):
@@ -134,6 +148,9 @@ class ModelSpec(_Strict):
     params: dict[str, Any] = Field(default_factory=dict)
     features: dict[str, Any] | None = None
     frequencies: list[str] | None = None
+    #: pass known-future features to this model when the run uses features (only models that
+    #: support exog, e.g. AutoARIMA or LightGBM, are affected)
+    use_exog: bool = True
 
     def supports(self, frequency: str) -> bool:
         return self.frequencies is None or frequency in self.frequencies
@@ -168,6 +185,19 @@ class RunConfig(_Strict):
     def active_models(self) -> list[ModelSpec]:
         """Models enabled for the active frequency."""
         return [m for m in self.models if m.supports(self.frequency.name)]
+
+    def conformal_coverage_warnings(self) -> list[str]:
+        """Requested interval levels that conformal intervals can't guarantee (see
+        :meth:`IntervalConfig.max_covered_level`). Native intervals are unaffected."""
+        limit = self.intervals.max_covered_level()
+        n = self.intervals.conformal_windows
+        return [
+            f"conformal intervals at the {lv:g}% level need conformal_windows >= "
+            f"{IntervalConfig.windows_needed(lv)} for their coverage guarantee (have {n}); "
+            f"conformal {lv:g}% bounds will under-cover"
+            for lv in self.output.interval_levels
+            if lv > limit + 1e-9
+        ]
 
     @property
     def features_tag(self) -> str:

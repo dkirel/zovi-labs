@@ -30,6 +30,9 @@ datasets:
     item_selection: top_volume # top_volume | random
     seed: 42
     start_date: "2014-01-01"   # keep ~2.3 years of daily history
+    # datasetsforecast's default github.com/.../raw/... URL is refused by some proxies; this mirror
+    # serves the same file. Downloaded once into data/01_raw/m5/m5/datasets/.
+    download_url: https://raw.githubusercontent.com/Nixtla/m5-forecasts/main/datasets/m5.zip
     holdout_periods: auto      # days cut from the target so real future features cover the
                                # horizon; auto = horizon (an explicit value must be >= horizon)
 

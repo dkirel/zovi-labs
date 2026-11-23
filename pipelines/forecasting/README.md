@@ -18,10 +18,16 @@ make setup                               # install the workspace
 make forecast-daily                      # synthetic daily data, with the promo feature
 make forecast-daily USE_FEATURES=false   # same data, univariate
 make forecast-m5                         # M5 FOODS subset (~100 series); downloads once into data/01_raw
+make forecast-m5 SKIP_PREP=true          # start at ingestion, reusing data/01_raw from an earlier run
 mlflow ui --backend-store-uri sqlite:///pipelines/forecasting/mlflow.db   # browse runs
 ```
 
 Or from this folder: `uv run kedro run --params "dataset=synthetic,frequency=daily,use_features=true"`.
+Any single stage runs with `kedro run -p <pipeline>`, and `kedro run --from-nodes validate_inputs`
+skips data preparation (what `SKIP_PREP=true` does).
+
+How long a run should take: see [`docs/benchmarks/forecasting-runtimes.md`](../../docs/benchmarks/forecasting-runtimes.md)
+(per-node and per-model timings on real M5 data). Add a row there after a full run.
 
 Outputs land in git-ignored `data/`, partitioned per run as
 `data/<layer>/<dataset>/<frequency>/<features|univariate>/`. The partition comes from the same
@@ -103,7 +109,9 @@ Put machine-specific overrides (e.g. an MLflow server) in `conf/local/`, which i
 3. Add its features (or `[]`) to `parameters_features.yml`, then
    `kedro run --params dataset=<name>`.
 
-For M5, the last `holdout_periods` days of sales are cut from the target, so the real calendar
+M5 is downloaded once from `datasets.m5.download_url` (default: the `raw.githubusercontent.com`
+mirror, since some proxies refuse datasetsforecast's `github.com/.../raw/...` URL) into
+`data/01_raw/m5/m5/datasets/`. To load it by hand, unzip `m5.zip` there. The last `holdout_periods` days of sales are cut from the target, so the real calendar
 and price data cover the forecast horizon. The default `auto` uses the horizon, and an explicit
 value shorter than the horizon is rejected.
 
@@ -138,6 +146,22 @@ Add an entry to `parameters_models.yml`:
 error. For mlforecast, `class` is a dotted import path (e.g. `sklearn.linear_model.Ridge`), and
 `features: {lags: [...], date_features: [...]}` configures its feature engineering. Models
 without native intervals (TSB, Croston, …) automatically get conformal intervals.
+
+`use_exog: false` keeps a model univariate in runs that use features. This is useful when exog
+costs more than it gives: on M5, AutoARIMA with exog took about twice as long for no
+measurable gain. Exog and non-exog models run in separate library calls.
+
+AutoARIMA ships with a reduced order search (`approximation: true`, `max_p/q: 2`,
+`max_P/Q: 1`). On M5 that was about 10× faster than the full search for about 2% worse MASE,
+and a commented `auto_arima_full` entry restores the full search.
+
+**Conformal intervals** (`intervals.conformal_windows`, default 10) are calibrated from that
+many past forecast errors per horizon step. With `n` windows, coverage is only guaranteed up to
+the `n/(n+1)` level: 10 covers the 80% bounds that `q10`/`q90` come from, but not 95% (that needs
+19, and a warning is logged at the start of the run). More windows cost data and time:
+conformal models need `conformal_windows × h + 1` training points (shorter series skip them),
+and LightGBM trains `1 + conformal_windows` times per fit. Models with native intervals
+(AutoARIMA, AutoETS, the naives) are unaffected.
 
 ### Add a library
 

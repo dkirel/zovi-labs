@@ -26,3 +26,17 @@ def test_partition_values(make_params_fn: Any) -> None:
     assert active_run().dataset == "synthetic"
     with pytest.raises(ValueError, match="unknown"):
         partition("nope")
+
+
+def test_hook_resolves_run_and_warns_on_conformal_coverage(
+    make_params_fn: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    from types import SimpleNamespace
+
+    from forecasting.hooks import RunContextHook
+
+    params = make_params_fn()
+    params["intervals"] = {"conformal_windows": 2}
+    RunContextHook().after_context_created(SimpleNamespace(params=params))
+    assert partition("partition") == "synthetic/daily/features"
+    assert "conformal_windows >= 19" in caplog.text and "conformal_windows >= 4" in caplog.text

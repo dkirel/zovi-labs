@@ -164,3 +164,27 @@ def test_m5_source_passes_horizon_to_loader(
     data = get_source("m5")({"stores": ["CA_1"], "n_items": 1}, run, tmp_path)
     assert calls == [str(tmp_path / "m5")]
     assert data.target["ds"].max() == pd.Timestamp("2016-02-09") - pd.Timedelta(days=7)
+
+
+def test_load_m5_downloads_from_configured_url_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import datasetsforecast.m5 as dsf_m5
+    import datasetsforecast.utils as dsf_utils
+
+    from forecasting.datasets.m5 import load_m5
+
+    downloads: list[tuple[str, str]] = []
+
+    def fake_download(directory: str, source_url: str, decompress: bool) -> None:
+        downloads.append((directory, source_url))
+        Path(directory).mkdir(parents=True)
+
+    monkeypatch.setattr(dsf_utils, "download_file", fake_download)
+    monkeypatch.setattr(dsf_m5.M5, "load", staticmethod(lambda directory: _fake_m5()))
+    cfg = M5Config(stores=["CA_1"], n_items=1, download_url="https://mirror.example/m5.zip")
+
+    load_m5(cfg, tmp_path, horizon=7)
+    load_m5(cfg, tmp_path, horizon=7)  # cache present: no second download
+
+    assert downloads == [(str(tmp_path / "m5" / "datasets"), "https://mirror.example/m5.zip")]
