@@ -21,7 +21,7 @@ count.
 | 2026-11-22 | `c39ea47` | (PR author's env) | `make forecast-daily` | 24 synthetic | 7 | ~2 min | from PR #3 description, features on |
 | 2026-11-22 | `c39ea47` | (PR author's env) | `make forecast-daily USE_FEATURES=false` | 24 synthetic | 7 | ~1.6 min | from PR #3 description |
 | 2026-11-22 | `0fd2dbc` | `ccr-4c` | `make forecast-m5` | 100 M5 FOODS | 7 | **23 min 54 s** | user 81m38s: all 4 cores busy. 0 failures |
-| 2026-11-22 | `0fd2dbc` | `ccr-4c` | `make forecast-m5 USE_FEATURES=false` | 100 M5 FOODS | 7 | _running_ | |
+| 2026-11-22 | `0fd2dbc` | `ccr-4c` | `make forecast-m5 USE_FEATURES=false` | 100 M5 FOODS | 7 | **13 min 2 s** | user 44m12s. statsforecast backtest 8m50s, forecast 3m6s, load 50s. 0 failures. Champion MASE 0.740 vs 0.738 with features |
 
 ### Per-node breakdown: `make forecast-m5` (features), `0fd2dbc`, `ccr-4c`
 
@@ -42,7 +42,28 @@ The log was ~18.5k lines, ~2,000 of them `SingularMatrixWarning` from AutoARIMA 
 
 ## Per-model backtest timings
 
-_(to be filled from `prof.py`-style runs: one model at a time, `cross_validate` only)_
+One model at a time, `cross_validate` only (h=30, 3 windows, step 30, levels 80/95),
+first 25 M5 series, `0fd2dbc`, `ccr-4c`:
+
+| Model | Univariate | With features |
+|---|---|---|
+| naive / seasonal_naive / croston / croston_tsb | 0.2 s each | 0.2 s each |
+| auto_ets | 3.8 s | 3.8 s |
+| lgbm_global | 4.3 s | 4.6 s |
+| **auto_arima** | **117.9 s** | **228.6 s** |
+
+AutoARIMA is ~95% of the statsforecast time; exog roughly doubles it. It is champion for only
+10–12 of 100 M5 series.
+
+AutoARIMA settings (25 series, univariate, same backtest; MASE is an approximate relative
+comparison, scaled on full history):
+
+| Setting | Time | MASE |
+|---|---|---|
+| default (`stepwise`, max_p/q=5, max_P/Q=2) | 117.4 s | 0.698 |
+| `approximation: true` | 57.6 s | 0.710 |
+| `max_p: 2, max_q: 2, max_P: 1, max_Q: 1` | 30.1 s | 0.707 |
+| both | 12.1 s | 0.712 |
 
 ## Other measurements
 
