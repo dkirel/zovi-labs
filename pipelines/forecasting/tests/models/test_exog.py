@@ -80,3 +80,24 @@ def test_constant_exog_does_not_flood_warnings(make_params_fn: Any) -> None:
         out = backend.cross_validate(df, H, 2, X=X, step_size=H)
     assert not out.empty and backend.failures.empty
     assert not [w for w in caught if issubclass(w.category, SingularMatrixWarning)]
+
+
+def test_quiet_arima_init_filters_only_known_noise() -> None:
+    from forecasting.models.statsforecast_backend import _quiet_arima_init
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with _quiet_arima_init():
+            warnings.warn("rank-deficient", SingularMatrixWarning, stacklevel=1)
+            warnings.warn_explicit(
+                "possible convergence problem: minimize gave code 2]",
+                UserWarning,
+                "arima.py",
+                673,
+                module="statsforecast.arima",
+            )
+            warnings.warn_explicit(
+                "something else", UserWarning, "arima.py", 1, module="statsforecast.arima"
+            )
+            warnings.warn("possible convergence problem", UserWarning, stacklevel=1)
+    assert [str(w.message) for w in caught] == ["something else", "possible convergence problem"]

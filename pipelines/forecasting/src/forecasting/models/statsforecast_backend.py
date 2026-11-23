@@ -53,15 +53,26 @@ def _has_native_intervals(class_path: str, params_json: str) -> bool:
 
 @contextmanager
 def _quiet_arima_init() -> Iterator[None]:
-    """Silence statsmodels' ``SingularMatrixWarning`` from ARIMA's OLS initialisation.
+    """Silence two per-fit ARIMA warnings that carry no actionable information.
 
-    It fires when an exog column is constant (or collinear with the drift) inside a training
-    window, e.g. an unchanged price. The fit continues and the coefficient is just not
-    identified, so on M5 it produced ~2,000 log lines and no information. The filter is set
-    before the library forks its workers, so it applies there too.
+    - statsmodels' ``SingularMatrixWarning`` from ARIMA's OLS initialisation: fires when an exog
+      column is constant (or collinear with the drift) inside a training window, e.g. an
+      unchanged price. The fit continues; the coefficient just isn't identified.
+    - statsforecast's "possible convergence problem" ``UserWarning`` from the optimiser, raised
+      for some candidate orders during the AutoARIMA search, which then picks another order.
+
+    On 100 M5 series they produced ~2,000 and ~10,000 warnings per run (each expanded to
+    several log lines by Kedro). Real failures still raise and are recorded in ``failures``.
+    The filters are set before the library forks its workers, so they apply there too.
     """
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", SingularMatrixWarning)
+        warnings.filterwarnings(
+            "ignore",
+            message="possible convergence problem",
+            category=UserWarning,
+            module=r"statsforecast\.arima",
+        )
         yield
 
 
