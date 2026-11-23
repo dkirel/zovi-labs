@@ -160,6 +160,7 @@ def test_m5_source_passes_horizon_to_loader(
         return _fake_m5()
 
     monkeypatch.setattr(dsf_m5.M5, "load", staticmethod(fake_load))
+    (tmp_path / "m5" / "m5" / "datasets").mkdir(parents=True)  # cached: no download
     run = RunConfig.from_params({**params, "dataset": "m5"})
     data = get_source("m5")({"stores": ["CA_1"], "n_items": 1}, run, tmp_path)
     assert calls == [str(tmp_path / "m5")]
