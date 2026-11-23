@@ -101,3 +101,14 @@ def test_quiet_arima_init_filters_only_known_noise() -> None:
             )
             warnings.warn("possible convergence problem", UserWarning, stacklevel=1)
     assert [str(w.message) for w in caught] == ["something else", "possible convergence problem"]
+
+
+def test_interval_probe_is_silent() -> None:
+    from forecasting.models.statsforecast_backend import _has_native_intervals
+
+    _has_native_intervals.cache_clear()
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        assert _has_native_intervals("AutoARIMA", '{"season_length": 7}') is True
+        assert _has_native_intervals("TSB", '{"alpha_d": 0.2, "alpha_p": 0.2}') is False
+    assert caught == []

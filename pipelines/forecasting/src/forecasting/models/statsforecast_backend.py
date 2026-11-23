@@ -44,7 +44,9 @@ def _has_native_intervals(class_path: str, params_json: str) -> bool:
     season = int(params.get("season_length", 1) or 1)
     y = np.abs(np.random.default_rng(0).normal(10, 2, max(60, 4 * season + 10)))
     try:
-        _model_class(class_path)(**params).forecast(y=y, h=2, level=[80])
+        with warnings.catch_warnings():  # a throwaway fit on dummy data: its warnings are noise
+            warnings.simplefilter("ignore")
+            _model_class(class_path)(**params).forecast(y=y, h=2, level=[80])
     except Exception as exc:  # library raises bare Exception
         if "prediction_intervals" in str(exc):
             return False
