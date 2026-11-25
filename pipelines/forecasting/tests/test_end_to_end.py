@@ -146,21 +146,29 @@ def _local_params(path: Path, **extra: Any) -> None:
 
 def test_catalog_partition_defaults(project: tuple[Path, dict[str, Any]]) -> None:
     paths = _resolved_paths(project[0])
-    assert paths["raw"] == "data/01_raw/synthetic/target.parquet"
+    assert paths["raw"] == "data/01_raw/synthetic/daily/target.parquet"
     assert paths["history"] == "data/03_primary/synthetic/daily/features/history.parquet"
 
 
 def test_catalog_partition_follows_runtime_params(project: tuple[Path, dict[str, Any]]) -> None:
     paths = _resolved_paths(project[0], {"dataset": "m5", "use_features": False})
-    assert paths["raw"] == "data/01_raw/m5/target.parquet"
+    assert paths["raw"] == "data/01_raw/m5/daily/target.parquet"
     assert paths["history"] == "data/03_primary/m5/daily/univariate/history.parquet"
+
+
+def test_raw_frames_are_partitioned_by_frequency(project: tuple[Path, dict[str, Any]]) -> None:
+    """Daily and monthly runs prepare different raw frames (overrides, horizon), so a monthly
+    run must not overwrite what SKIP_PREP reuses for daily."""
+    daily = _resolved_paths(project[0], {"dataset": "m5"})
+    monthly = _resolved_paths(project[0], {"dataset": "m5", "frequency": "monthly"})
+    assert monthly["raw"] == "data/01_raw/m5/monthly/target.parquet" != daily["raw"]
 
 
 def test_catalog_partition_follows_parameter_files(project: tuple[Path, dict[str, Any]]) -> None:
     """Changing the selectors in a parameters file (not --params) moves the outputs too."""
     _local_params(project[0], dataset="m5", use_features=False)
     paths = _resolved_paths(project[0])
-    assert paths["raw"] == "data/01_raw/m5/target.parquet"
+    assert paths["raw"] == "data/01_raw/m5/daily/target.parquet"
     assert paths["history"] == "data/03_primary/m5/daily/univariate/history.parquet"
 
 

@@ -20,7 +20,7 @@ make setup                               # install the workspace
 make forecast-daily                      # synthetic daily data, with the promo feature
 make forecast-daily USE_FEATURES=false   # same data, univariate
 make forecast-m5                         # M5 FOODS subset (~100 series); downloads once into data/01_raw
-make forecast-m5 SKIP_PREP=true          # start at ingestion, reusing data/01_raw from an earlier run
+make forecast-m5 SKIP_PREP=true          # start at ingestion, reusing data/01_raw/m5/<frequency> from an earlier run
 make forecast-monthly                    # synthetic daily data rolled up to monthly
 make forecast-m5 FREQUENCY=monthly USE_FEATURES=false   # M5 rolled up to monthly
 make forecast-tourism                    # Tourism Large: monthly, grouped hierarchy, no features

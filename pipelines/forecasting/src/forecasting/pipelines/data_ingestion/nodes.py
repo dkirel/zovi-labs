@@ -270,18 +270,45 @@ def build_hierarchy(
 
 
 # ----------------------------------------------------------------------------- future features
+def _fill_padded_future(
+    future: pd.DataFrame, features: pd.DataFrame, padded: set[str], names: list[str]
+) -> pd.DataFrame:
+    """Future features of end-padded (discontinued) series: their last known values, else 0.
+
+    Such a series has no future rows in the source (it is no longer sold), and its demand
+    forecast is effectively zero, so carrying its last values forward only keeps the feature
+    matrix complete; it must not fail the run.
+    """
+    rows = future[ID].isin(padded).to_numpy() & future[names].isna().any(axis=1).to_numpy()
+    if not rows.any():
+        return future
+    known = features[features[ID].isin(padded)].sort_values([ID, DS])
+    last = known.groupby(ID)[names].last()  # last non-null value per column
+    filled = future.loc[rows, [ID, *names]].set_index(ID)
+    filled = filled.fillna(last.reindex(filled.index)).fillna(0.0)
+    future.loc[rows, names] = filled[names].to_numpy()
+    logger.info(
+        "Filled future features of %d discontinued (end-padded) series with their last values",
+        future.loc[rows, ID].nunique(),
+    )
+    return future
+
+
 def build_future_features(
     history: pd.DataFrame,
     features: pd.DataFrame,
     series_meta: pd.DataFrame,
+    gap_report: pd.DataFrame,
     parameters: dict[str, Any],
 ) -> pd.DataFrame:
     """Known-future features for the full horizon of every node.
 
     ``features`` are bottom-level values at the run frequency. With the hierarchy enabled they
     are aggregated to every node with each feature's ``agg``. Fails loudly if any series is
-    missing horizon steps or has missing values. Returns an empty keys-only frame when the run
-    is univariate (the frame is then never used).
+    missing horizon steps or has missing values, except series that were end-padded with the
+    hierarchy (discontinued items, ``gap_report.end_padded > 0``): those carry their last known
+    values forward. Returns an empty keys-only frame when the run is univariate (the frame is
+    then never used).
     """
     run = RunConfig.from_params(parameters)
     names = run.feature_names
@@ -298,6 +325,9 @@ def build_future_features(
     )
     grid = _normalize_keys(cast(pd.DataFrame, grid))  # utilsforecast types a pandas/polars union
     future = grid.merge(_normalize_keys(features), on=KEYS, how="left", validate="one_to_one")
+    if hierarchical and "end_padded" in gap_report:
+        padded = set(gap_report.loc[gap_report["end_padded"] > 0, ID].astype(str))
+        future = _fill_padded_future(future, _normalize_keys(features), padded, names)
     incomplete = future[names].isna().any(axis=1)
     if incomplete.any():
         bad = future.loc[incomplete, ID].unique()

@@ -220,7 +220,7 @@ def hier_data(hier_source: SourceData, hier_params: dict[str, Any]) -> dict[str,
     bottom = hier_source.target.merge(hier_source.features, on=["unique_id", "ds"], how="left")
     history, tags, s_matrix = ingest.build_hierarchy(bottom, hier_source.series_meta, hier_params)
     future = ingest.build_future_features(
-        history, hier_source.features, hier_source.series_meta, hier_params
+        history, hier_source.features, hier_source.series_meta, pd.DataFrame(), hier_params
     )
     return {"history": history, "tags": tags, "S": s_matrix, "future": future}
 

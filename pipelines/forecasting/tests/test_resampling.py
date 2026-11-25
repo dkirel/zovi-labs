@@ -84,7 +84,7 @@ def test_resample_node_and_monthly_future_features(make_params_fn: Any) -> None:
     assert (report["partial_periods_dropped"] >= 1).all()  # data ends mid-month
 
     out["hier_level"] = "bottom"
-    future = n.build_future_features(out, feats, data.series_meta, params)
+    future = n.build_future_features(out, feats, data.series_meta, pd.DataFrame(), params)
     assert (future.groupby("unique_id").size() == 3).all()
     assert (future["ds"] > out["ds"].max()).all()
 
@@ -93,4 +93,4 @@ def test_resample_node_and_monthly_future_features(make_params_fn: Any) -> None:
     short = data.features[data.features["ds"] < cut]
     _, short_feats, _ = n.resample_to_frequency(hist, short, params)
     with pytest.raises(ValueError, match="missing or incomplete"):
-        n.build_future_features(out, short_feats, data.series_meta, params)
+        n.build_future_features(out, short_feats, data.series_meta, pd.DataFrame(), params)

@@ -44,7 +44,13 @@ def create_pipeline(**kwargs: object) -> Pipeline:
             ),
             node(
                 n.build_future_features,
-                inputs=["history", "resampled_features", "raw_series_meta", "parameters"],
+                inputs=[
+                    "history",
+                    "resampled_features",
+                    "raw_series_meta",
+                    "gap_report",
+                    "parameters",
+                ],
                 outputs="future_features",
                 name="build_future_features",
             ),

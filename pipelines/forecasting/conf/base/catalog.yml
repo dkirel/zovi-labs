@@ -5,7 +5,7 @@
 # Intermediate frames inside a pipeline are in-memory (Kedro default) and not listed here.
 
 _run: ${run:partition}
-_raw: data/01_raw/${run:dataset}
+_raw: data/01_raw/${run:raw}  # <dataset>/<frequency>: prepared frames depend on the frequency
 
 _parquet: &parquet
   type: pandas.ParquetDataset

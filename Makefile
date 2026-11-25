@@ -5,7 +5,7 @@ USE_FEATURES ?= true
 FREQUENCY ?= daily
 HIERARCHY ?= true
 SKIP_PREP ?= false
-# SKIP_PREP=true starts at ingestion and reuses data/01_raw/<dataset>/ from an earlier run
+# SKIP_PREP=true starts at ingestion and reuses data/01_raw/<dataset>/<frequency>/ from an earlier run
 # HIERARCHY=false forecasts the flat bottom-level series only (no aggregation/reconciliation)
 KEDRO_RUN := cd $(FORECASTING) && KEDRO_DISABLE_TELEMETRY=1 uv run kedro run \
 	$(if $(filter true,$(SKIP_PREP)),--from-nodes validate_inputs,)

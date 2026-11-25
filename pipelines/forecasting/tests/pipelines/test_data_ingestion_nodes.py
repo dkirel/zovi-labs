@@ -112,6 +112,37 @@ def test_hierarchy_end_extension_is_always_zero(make_params_fn: Any, strategy: s
     assert rep.loc["long", "end_padded"] == 0
 
 
+def test_discontinued_item_in_hierarchical_run_with_features(
+    make_params_fn: Any, hierarchical_source_fn: Any
+) -> None:
+    """A bottom series that stops early (no more sales, no future price/promo rows) is padded
+    with zeros and gets its last feature values over the horizon instead of failing the run;
+    other series with incomplete future features still fail loudly."""
+    params = make_params_fn(hierarchical=True)
+    src = hierarchical_source_fn()
+    gone = src.series_meta["unique_id"].iloc[0]
+    stop = src.target["ds"].max() - pd.Timedelta(days=20)
+    target = src.target[(src.target["unique_id"] != gone) | (src.target["ds"] <= stop)]
+    feats = src.features[(src.features["unique_id"] != gone) | (src.features["ds"] <= stop)]
+    last_promo = feats.loc[feats["unique_id"] == gone].sort_values("ds")["promo"].iloc[-1]
+
+    filled, gap_report = n.fill_gaps(target, feats, params)
+    assert gap_report.set_index("unique_id").loc[gone, "end_padded"] == 20
+    history, tags, _ = n.build_hierarchy(filled, src.series_meta, params)
+    future = n.build_future_features(history, feats, src.series_meta, gap_report, params)
+    assert set(future["unique_id"]) == set(tags["unique_id"])
+    assert (future.groupby("unique_id").size() == 7).all()
+    assert (future.loc[future["unique_id"] == gone, "promo"] == last_promo).all()
+    assert future["promo"].notna().all()
+    padded = history[(history["unique_id"] == gone) & (history["ds"] > stop)]
+    assert (padded["y"] == 0).all()
+
+    other = src.series_meta["unique_id"].iloc[1]
+    broken = feats[(feats["unique_id"] != other) | (feats["ds"] <= history["ds"].max())]
+    with pytest.raises(ValueError, match="missing or incomplete"):
+        n.build_future_features(history, broken, src.series_meta, gap_report, params)
+
+
 def test_flat_runs_keep_series_ends(params: dict[str, Any]) -> None:
     target = pd.concat([_frame("early", [5.0, 6.0]), _frame("long", [1.0, 2.0, 3.0, 4.0])])
     out, report = n.fill_gaps(target, target[["unique_id", "ds"]].assign(promo=1.0), params)
@@ -195,7 +226,9 @@ def test_build_hierarchy_enabled_builds_every_level(hier_data: dict[str, Any]) -
 def test_build_future_features_complete(
     params: dict[str, Any], history: pd.DataFrame, source: Any
 ) -> None:
-    fut = n.build_future_features(history, source.features, source.series_meta, params)
+    fut = n.build_future_features(
+        history, source.features, source.series_meta, pd.DataFrame(), params
+    )
     assert (fut.groupby("unique_id").size() == 7).all()
     assert (fut["ds"] > history["ds"].max()).all()
     assert list(fut.columns) == ["unique_id", "ds", "promo"]
@@ -206,14 +239,18 @@ def test_build_future_features_incomplete_fails_loudly(
 ) -> None:
     feats = source.features[source.features["ds"] < source.features["ds"].max()]
     with pytest.raises(ValueError, match="missing or incomplete"):
-        n.build_future_features(history, feats, source.series_meta, params)
+        n.build_future_features(history, feats, source.series_meta, pd.DataFrame(), params)
 
 
 def test_build_future_features_skipped_when_univariate(
     params_univariate: dict[str, Any], history: pd.DataFrame, source: Any
 ) -> None:
     fut = n.build_future_features(
-        history, source.features[["unique_id", "ds"]], source.series_meta, params_univariate
+        history,
+        source.features[["unique_id", "ds"]],
+        source.series_meta,
+        pd.DataFrame(),
+        params_univariate,
     )
     assert fut.empty and list(fut.columns) == ["unique_id", "ds"]
 

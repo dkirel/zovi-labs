@@ -41,7 +41,9 @@ def evaluated(make_params_fn: Any, hierarchical_source_fn: Any) -> dict[str, Any
     src = hierarchical_source_fn()
     bottom = src.target.merge(src.features, on=["unique_id", "ds"], how="left")
     history, tags, s_df = ingest.build_hierarchy(bottom, src.series_meta, params)
-    future = ingest.build_future_features(history, src.features, src.series_meta, params)
+    future = ingest.build_future_features(
+        history, src.features, src.series_meta, pd.DataFrame(), params
+    )
     backtest, _, fitted = ev.run_backtests(history, params)
     board = ev.build_leaderboard(ev.compute_metrics(backtest, history, params), params)
     rec_bt, rec_fails = ev.reconcile_backtests(backtest, fitted, board, s_df, tags, params)
