@@ -72,3 +72,60 @@ def test_informational_metric_cannot_rank() -> None:
     m = _metrics([("a", "m1", 1, 1, 0)]).assign(coverage_80=0.8)
     with pytest.raises(ValueError, match="informational"):
         select_champions(m, "coverage", "wape")
+
+
+# ------------------------------------------------------------------- reconciliation methods
+def _method_metrics() -> pd.DataFrame:
+    rows = []
+    for level, ids in {"total": ["t"], "bottom": ["a", "b"]}.items():
+        for method, mase in {"none": 1.0, "BottomUp": 0.9, "MinTraceOLS": 0.8}.items():
+            for uid in ids:
+                for window in (1, 2):
+                    shift = 0.3 if (level == "total" and method == "BottomUp") else 0.0
+                    rows.append(
+                        {"unique_id": uid, "hier_level": level, "reconciliation_method": method,
+                         "window": window, "mase": mase - shift, "wape": mase / 2}
+                    )  # fmt: skip
+    return pd.DataFrame(rows)
+
+
+def test_rank_reconciliation_methods_per_level_and_all() -> None:
+    from forecasting.selection import rank_reconciliation_methods, selected_method
+
+    board = rank_reconciliation_methods(_method_metrics(), "mase", "wape", "all")
+    best = board[board["is_best"]].set_index("hier_level")["reconciliation_method"]
+    assert best.to_dict() == {"all": "MinTraceOLS", "bottom": "MinTraceOLS", "total": "BottomUp"}
+    total = board[board["hier_level"] == "total"].set_index("reconciliation_method")
+    assert total.loc["BottomUp", "gain_vs_none"] == pytest.approx(1 - 0.6 / 1.0)
+    assert total.loc["none", "gain_vs_none"] == 0.0
+    assert board.groupby("hier_level")["n_series"].max().to_dict() == {
+        "all": 3, "bottom": 2, "total": 1
+    }  # fmt: skip
+    assert selected_method(board) == "MinTraceOLS"
+    by_total = rank_reconciliation_methods(_method_metrics(), "mase", "wape", "total")
+    assert selected_method(by_total) == "BottomUp"
+
+
+def test_rank_reconciliation_methods_fallback_metric() -> None:
+    from forecasting.selection import rank_reconciliation_methods
+
+    metrics = _method_metrics()
+    metrics.loc[metrics["hier_level"] == "bottom", "mase"] = np.inf  # undefined at bottom
+    board = rank_reconciliation_methods(metrics, "mase", "wape", "all")
+    bottom = board[board["hier_level"] == "bottom"]
+    assert set(bottom["selection_metric"]) == {"wape"}
+    assert (board.loc[board["hier_level"] == "total", "selection_metric"] == "mase").all()
+
+
+def test_rank_available_promotes_and_appends_unranked() -> None:
+    from forecasting.selection import rank_available
+
+    pairs = pd.DataFrame({"unique_id": ["a"] * 3, "model": ["m2", "m3", "x"]})
+    board = pd.DataFrame({"unique_id": ["a"] * 3, "model": ["m1", "m2", "m3"], "rank": [1, 2, 3]})
+    out = rank_available(pairs, board).set_index("model")
+    assert out["rank"].to_dict() == {"m2": 1, "m3": 2, "x": 3}
+    assert out["backtest_rank"].to_dict() == {
+        "m2": 2,
+        "m3": 3,
+        "x": pytest.approx(np.nan, nan_ok=True),
+    }

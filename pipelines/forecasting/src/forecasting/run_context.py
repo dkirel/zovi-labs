@@ -32,13 +32,19 @@ def active_run() -> RunConfig:
 def partition(part: str) -> str:
     """Catalog resolver ``${run:<part>}``.
 
-    - ``dataset``: the dataset name (raw cache folder)
+    - ``dataset``: the dataset name
+    - ``raw``: ``<dataset>/<frequency>``, the prepared raw frames. They depend on the run
+      frequency (``frequency_overrides``, a horizon in source periods), so a monthly run must not
+      overwrite what a daily run prepared (``SKIP_PREP`` reuses them). Downloads are cached once
+      per dataset under ``paths.raw_dir`` regardless.
     - ``partition``: ``<dataset>/<frequency>/<features|univariate>``, where ``features`` means
       features are actually used (declared for the dataset and ``use_features`` is on)
     """
     run = active_run()
     if part == "dataset":
         return run.dataset
+    if part == "raw":
+        return f"{run.dataset}/{run.frequency.name}"
     if part == "partition":
         return f"{run.dataset}/{run.frequency.name}/{run.features_tag}"
-    raise ValueError(f"unknown ${{run:...}} key {part!r}; use 'dataset' or 'partition'")
+    raise ValueError(f"unknown ${{run:...}} key {part!r}; use 'dataset', 'raw' or 'partition'")

@@ -11,6 +11,8 @@ from utilsforecast.processing import make_future_dataframe
 
 from forecasting.columns import BOTTOM_LEVEL, DS, HIER_LEVEL, ID, Y
 from forecasting.config import GapFillStrategy, RunConfig
+from forecasting.hierarchy import aggregate_hierarchy
+from forecasting.resampling import resample_features, resample_history
 from forecasting.schemas import input_schema
 
 logger = logging.getLogger(__name__)
@@ -98,18 +100,43 @@ def _apply_fill(df: pd.DataFrame, cols: list[str], strategy: GapFillStrategy) ->
 def fill_gaps(
     target: pd.DataFrame, features: pd.DataFrame, parameters: dict[str, Any]
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Insert missing timestamps per series and fill them explicitly; attach features."""
+    """Insert missing timestamps per series and fill them explicitly; attach features.
+
+    Gaps inside a series are filled with ``ingestion.gap_fill.target``. With the hierarchy
+    enabled every series is also extended to the common last timestamp, so every node shares the
+    same forecast origin and backtest cutoffs (reconciliation requires it). That tail means "not
+    sold" (a discontinued item), not "missing", so it is always zero whatever the gap-fill
+    strategy: ``ffill`` would invent demand and ``nan`` would break model fitting. Extended
+    periods are reported in ``end_padded``.
+    """
     run = RunConfig.from_params(parameters)
     freq = run.source_frequency.freq
-    filled = uf_fill_gaps(target, freq=freq, start="per_serie", end="per_serie")
+    own_end = target.groupby(ID)[DS].max()
+    end = "global" if run.hierarchy.enabled else "per_serie"
+    filled = uf_fill_gaps(target, freq=freq, start="per_serie", end=end)
     filled = _normalize_keys(filled)
-    gap_rows = filled[Y].isna() & ~filled.set_index(KEYS).index.isin(
-        target.loc[target[Y].isna()].set_index(KEYS).index
+    padded = (filled[DS] > filled[ID].map(own_end)).to_numpy()
+    gap_rows = (
+        filled[Y].isna()
+        & ~padded
+        & ~filled.set_index(KEYS).index.isin(target.loc[target[Y].isna()].set_index(KEYS).index)
     )
-    report = (
-        gap_rows.groupby(filled[ID]).sum().astype("int64").rename("gaps_filled").rename_axis(ID)
-    ).reset_index()
+    report = pd.DataFrame(
+        {
+            "gaps_filled": gap_rows.groupby(filled[ID]).sum().astype("int64"),
+            "end_padded": pd.Series(padded, index=filled.index).groupby(filled[ID]).sum(),
+        }
+    )
+    report = report.astype("int64").rename_axis(ID).reset_index()
+    filled.loc[padded, Y] = 0.0
     filled = _apply_fill(filled, [Y], run.ingestion.gap_fill.target)
+    if padded.any():
+        logger.info(
+            "Extended %d series that end early to the common last timestamp with zeros "
+            "(%d periods)",
+            int((report["end_padded"] > 0).sum()),
+            int(padded.sum()),
+        )
 
     names = run.feature_names
     if names:
@@ -131,19 +158,35 @@ def fill_gaps(
 
 
 # ----------------------------------------------------------------------------- frequency
-def resample_to_frequency(history: pd.DataFrame, parameters: dict[str, Any]) -> pd.DataFrame:
-    """Resample from the source frequency to the run frequency.
+def resample_to_frequency(
+    history: pd.DataFrame, features: pd.DataFrame, parameters: dict[str, Any]
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Resample history and known-future features from the source to the run frequency.
 
-    Identity when they match. Daily-to-coarser aggregation (target sum, features by their
-    ``agg``) is part of the monthly/hierarchy work and is not available yet.
+    Identity when they match. Otherwise (e.g. daily -> monthly) the target is summed and each
+    feature uses its configured ``agg``; incomplete edge periods of the history are dropped (see
+    :func:`forecasting.resampling.resample_history`) and feature periods with missing source
+    values become NaN, so an incomplete horizon fails the future-features check later.
+    Returns ``(history, features, resample_report)``.
     """
     run = RunConfig.from_params(parameters)
-    if run.source_frequency.freq == run.frequency.freq:
-        return history
-    raise NotImplementedError(
-        f"resampling {run.source_frequency.name} -> {run.frequency.name} is not supported yet "
-        "(it lands with monthly/hierarchy support); run with frequency=source_frequency"
+    src, dst = run.source_frequency, run.frequency
+    names = run.feature_names
+    if src.freq == dst.freq:
+        report = pd.DataFrame({ID: history[ID].unique(), "partial_periods_dropped": 0})
+        return history, features[[ID, DS, *names]], report
+    aggs = {f.name: f.agg for f in run.features}
+    out, report = resample_history(history, Y, aggs, src.freq, dst.freq)
+    future = resample_features(features, aggs, src.freq, dst.freq)
+    logger.info(
+        "Resampled %s -> %s: %d -> %d history rows (target: sum; features: %s)",
+        src.name,
+        dst.name,
+        len(history),
+        len(out),
+        aggs or "none",
     )
+    return out.sort_values(KEYS, ignore_index=True), future, report
 
 
 # ----------------------------------------------------------------------------- history window
@@ -195,41 +238,85 @@ def enforce_history_window(
 def build_hierarchy(
     history: pd.DataFrame, series_meta: pd.DataFrame, parameters: dict[str, Any]
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """Attach ``hier_level`` and return (history, hierarchy_tags, summing_matrix).
+    """Build every node of every level; return (history, hierarchy_tags, summing_matrix).
 
-    With ``hierarchy.enabled: false`` every series is a bottom-level node, the tags map each id
-    to ``"bottom"`` and the summing matrix is empty.
+    With ``hierarchy.enabled`` the bottom series are aggregated with
+    ``hierarchicalforecast.utils.aggregate`` (target summed, features by ``agg``): the history
+    then holds every node with its ``hier_level``, the tags map nodes to levels and the summing
+    matrix maps bottom series to nodes. Otherwise every series is a ``"bottom"`` node, the tags
+    carry the metadata and the summing matrix is empty.
     """
     run = RunConfig.from_params(parameters)
-    if run.hierarchy.enabled:
-        raise NotImplementedError(
-            "hierarchy.enabled: true is not supported yet (it lands with hierarchy support); "
-            "set it to false in parameters_hierarchy.yml"
-        )
-    out = history.copy()
-    out[HIER_LEVEL] = BOTTOM_LEVEL
-    tags = pd.DataFrame({ID: out[ID].unique(), HIER_LEVEL: BOTTOM_LEVEL})
     meta = series_meta.astype({ID: str})
-    tags = tags.merge(meta, on=ID, how="left")
-    summing_matrix = pd.DataFrame({ID: pd.Series(dtype=str)})
     cols = [ID, DS, Y, HIER_LEVEL, *run.feature_names]
-    return out[cols], tags, summing_matrix
+    if not run.hierarchy.enabled:
+        out = history.copy()
+        out[HIER_LEVEL] = BOTTOM_LEVEL
+        tags = pd.DataFrame({ID: out[ID].unique(), HIER_LEVEL: BOTTOM_LEVEL})
+        tags = tags.merge(meta, on=ID, how="left")
+        summing_matrix = pd.DataFrame({ID: pd.Series(dtype=str)})
+        return out[cols], tags, summing_matrix
+
+    nodes, summing_matrix, tags = aggregate_hierarchy(history, meta, run.hierarchy, run.features)
+    counts = tags.groupby(HIER_LEVEL, sort=False).size()
+    logger.info(
+        "Hierarchy: %d nodes from %d bottom series (%s)",
+        len(tags),
+        history[ID].nunique(),
+        ", ".join(f"{lv}: {n}" for lv, n in counts.items()),
+    )
+    tags = tags.merge(meta, on=ID, how="left")
+    return nodes[cols], tags, summing_matrix
 
 
 # ----------------------------------------------------------------------------- future features
-def build_future_features(
-    history: pd.DataFrame, features: pd.DataFrame, parameters: dict[str, Any]
+def _fill_padded_future(
+    future: pd.DataFrame, features: pd.DataFrame, padded: set[str], names: list[str]
 ) -> pd.DataFrame:
-    """Known-future features for the full horizon of every series.
+    """Future features of end-padded (discontinued) series: their last known values, else 0.
 
-    Fails loudly if any series is missing horizon steps or has missing values. Returns an
-    empty keys-only frame when the run is univariate (the frame is then never used).
+    Such a series has no future rows in the source (it is no longer sold), and its demand
+    forecast is effectively zero, so carrying its last values forward only keeps the feature
+    matrix complete; it must not fail the run.
+    """
+    rows = future[ID].isin(padded).to_numpy() & future[names].isna().any(axis=1).to_numpy()
+    if not rows.any():
+        return future
+    known = features[features[ID].isin(padded)].sort_values([ID, DS])
+    last = known.groupby(ID)[names].last()  # last non-null value per column
+    filled = future.loc[rows, [ID, *names]].set_index(ID)
+    filled = filled.fillna(last.reindex(filled.index)).fillna(0.0)
+    future.loc[rows, names] = filled[names].to_numpy()
+    logger.info(
+        "Filled future features of %d discontinued (end-padded) series with their last values",
+        future.loc[rows, ID].nunique(),
+    )
+    return future
+
+
+def build_future_features(
+    history: pd.DataFrame,
+    features: pd.DataFrame,
+    series_meta: pd.DataFrame,
+    gap_report: pd.DataFrame,
+    parameters: dict[str, Any],
+) -> pd.DataFrame:
+    """Known-future features for the full horizon of every node.
+
+    ``features`` are bottom-level values at the run frequency. With the hierarchy enabled they
+    are aggregated to every node with each feature's ``agg``. Fails loudly if any series is
+    missing horizon steps or has missing values, except series that were end-padded with the
+    hierarchy (discontinued items, ``gap_report.end_padded > 0``): those carry their last known
+    values forward. Returns an empty keys-only frame when the run is univariate (the frame is
+    then never used).
     """
     run = RunConfig.from_params(parameters)
     names = run.feature_names
     if not names:
         return pd.DataFrame({ID: pd.Series(dtype=str), DS: pd.Series(dtype="datetime64[ns]")})
-    last = history.groupby(ID)[DS].max()
+    hierarchical = run.hierarchy.enabled
+    bottom_hist = history[history[ID].isin(features[ID].unique())] if hierarchical else history
+    last = bottom_hist.groupby(ID)[DS].max()
     grid = make_future_dataframe(
         uids=pd.Series(last.index, name=ID),
         last_times=pd.Index(last.to_numpy()),
@@ -237,28 +324,48 @@ def build_future_features(
         h=run.frequency.horizon,
     )
     grid = _normalize_keys(cast(pd.DataFrame, grid))  # utilsforecast types a pandas/polars union
-    future = grid.merge(features, on=KEYS, how="left", validate="one_to_one")
+    future = grid.merge(_normalize_keys(features), on=KEYS, how="left", validate="one_to_one")
+    if hierarchical and "end_padded" in gap_report:
+        padded = set(gap_report.loc[gap_report["end_padded"] > 0, ID].astype(str))
+        future = _fill_padded_future(future, _normalize_keys(features), padded, names)
     incomplete = future[names].isna().any(axis=1)
     if incomplete.any():
         bad = future.loc[incomplete, ID].unique()
         raise ValueError(
             f"future features are missing or incomplete for {len(bad)} series over the "
-            f"{run.frequency.horizon}-step horizon (features {names}); e.g. {bad[:5].tolist()}. "
-            "Every declared feature must be known for the full horizon, or run with "
+            f"{run.frequency.horizon}-step {run.frequency.name} horizon (features {names}); e.g. "
+            f"{bad[:5].tolist()}. Every declared feature must be known for the full horizon "
+            "(after resampling, every source period of each forecast period), or run with "
             "use_features=false."
         )
+    if hierarchical:
+        future, _, _ = aggregate_hierarchy(
+            future, series_meta.astype({ID: str}), run.hierarchy, run.features, with_target=False
+        )
+        missing_nodes = sorted(set(history[ID]) - set(future[ID]))
+        if missing_nodes:
+            raise ValueError(f"no future features for nodes {missing_nodes[:5]}")
     return future[[ID, DS, *names]].sort_values(KEYS, ignore_index=True)
 
 
 # ----------------------------------------------------------------------------- report
 def build_ingestion_report(
-    trim_report: pd.DataFrame, gap_report: pd.DataFrame, history_report: pd.DataFrame
+    trim_report: pd.DataFrame,
+    gap_report: pd.DataFrame,
+    resample_report: pd.DataFrame,
+    history_report: pd.DataFrame,
 ) -> pd.DataFrame:
-    report = trim_report.merge(gap_report, on=ID, how="outer").merge(
-        history_report, on=ID, how="outer"
+    """One row per bottom-level series: what ingestion did to it and whether it is used."""
+    report = (
+        trim_report.merge(gap_report, on=ID, how="outer")
+        .merge(resample_report, on=ID, how="outer")
+        .merge(history_report, on=ID, how="outer")
     )
+    report["partial_periods_dropped"] = report["partial_periods_dropped"].fillna(0).astype("int64")
     report["all_zero_removed"] = report["history_length"].isna()
     report["gaps_filled"] = report["gaps_filled"].fillna(0).astype("int64")
+    if "end_padded" in report:
+        report["end_padded"] = report["end_padded"].fillna(0).astype("int64")
     report["history_length"] = report["history_length"].fillna(0).astype("int64")
     for col in ("short_history", "dropped_short_history"):
         report[col] = report[col].astype("boolean").fillna(False).astype(bool)

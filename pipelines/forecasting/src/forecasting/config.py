@@ -11,10 +11,21 @@ import math
 from collections.abc import Mapping
 from typing import Any, Literal
 
+import pandas as pd
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 AggName = Literal["sum", "mean", "max", "min", "first", "last"]
 GapFillStrategy = Literal["zero", "nan", "ffill"]
+IntervalsMethod = Literal["normality", "bootstrap", "permbu"]
+
+#: Reconciliation methods understood by :mod:`forecasting.reconciliation` (config names).
+RECONCILIATION_METHODS = ("BottomUp", "TopDown", "MinTraceOLS", "MinTraceWLS", "MinTraceShrink")
+#: The unreconciled base forecasts, kept as an option when selecting a method.
+NO_RECONCILIATION = "none"
+#: ``selection_level`` value that averages over every node of every level.
+ALL_LEVELS = "all"
+#: Keys of a ``datasets.<name>`` entry that configure the pipeline rather than the loader.
+DATASET_META_KEYS = ("source_frequency", "frequency_overrides")
 
 
 class _Strict(BaseModel):
@@ -64,7 +75,7 @@ class OutputConfig(_Strict):
     quantiles: list[float] = Field(default_factory=list)
     interval_levels: list[float] = Field(default_factory=list)
     clip_negative: bool = True
-    contract_version: str = "1.0"
+    contract_version: str = "2.0"
 
     @field_validator("quantiles")
     @classmethod
@@ -118,10 +129,68 @@ class FailureIsolationConfig(_Strict):
 
 
 class HierarchyConfig(_Strict):
+    """``parameters_hierarchy.yml`` resolved for the active dataset.
+
+    ``levels`` go top to bottom; the last level is the bottom (one node per series) and must
+    contain every column used by the other levels, except constant columns such as ``total``
+    that only name an aggregate. A level's name (its ``hier_level`` value) is its columns joined
+    with ``/``, e.g. ``state_id/store_id``.
+    """
+
     enabled: bool = False
     levels: list[list[str]] = Field(default_factory=list)
     reconciliation: list[str] = Field(default_factory=list)
-    selection_level: str = "all"
+    selection_level: str = ALL_LEVELS
+    #: hierarchicalforecast probabilistic method for reconciled quantiles/intervals; methods
+    #: that don't support it (e.g. TopDown with forecast proportions) fall back to bootstrap
+    intervals_method: IntervalsMethod = "normality"
+    seed: int = 0
+
+    @field_validator("levels")
+    @classmethod
+    def _check_levels(cls, v: list[list[str]]) -> list[list[str]]:
+        if any(not level for level in v):
+            raise ValueError("hierarchy levels must not be empty lists")
+        names = ["/".join(level) for level in v]
+        if len(set(names)) != len(names):
+            raise ValueError(f"duplicate hierarchy levels: {names}")
+        return v
+
+    @field_validator("reconciliation")
+    @classmethod
+    def _check_methods(cls, v: list[str]) -> list[str]:
+        unknown = sorted(set(v) - set(RECONCILIATION_METHODS))
+        if unknown:
+            available = list(RECONCILIATION_METHODS)
+            raise ValueError(f"unknown reconciliation methods {unknown}; available: {available}")
+        return v
+
+    @model_validator(mode="after")
+    def _check_enabled(self) -> HierarchyConfig:
+        if not self.enabled:
+            return self
+        if not self.levels:
+            raise ValueError("hierarchy.enabled is true but no hierarchy levels are configured")
+        if self.selection_level not in (ALL_LEVELS, *self.level_names):
+            raise ValueError(
+                f"hierarchy.selection_level {self.selection_level!r} must be 'all' or one of "
+                f"{self.level_names}"
+            )
+        return self
+
+    @property
+    def level_names(self) -> list[str]:
+        return ["/".join(level) for level in self.levels]
+
+    @property
+    def bottom_columns(self) -> list[str]:
+        return list(self.levels[-1]) if self.levels else []
+
+    @property
+    def constant_columns(self) -> list[str]:
+        """Level columns absent from the bottom level (e.g. ``total``): one value per dataset."""
+        bottom = set(self.bottom_columns)
+        return list(dict.fromkeys(c for level in self.levels for c in level if c not in bottom))
 
 
 class MetricsConfig(_Strict):
@@ -200,6 +269,22 @@ class RunConfig(_Strict):
         ]
 
     @property
+    def source_future_periods(self) -> int:
+        """Source-frequency periods that cover the run horizon.
+
+        Equal to the horizon when no resampling happens. When resampling to a coarser frequency
+        it covers ``horizon + 1`` run periods, because a partial last period of history is
+        dropped and becomes the first forecast period.
+        """
+        if self.source_frequency.freq == self.frequency.freq:
+            return self.frequency.horizon
+        offset = pd.tseries.frequencies.to_offset(self.frequency.freq)
+        start = offset.rollback(pd.Timestamp("2000-01-03"))  # pyright: ignore[reportAttributeAccessIssue]
+        end = start + offset * (self.frequency.horizon + 1)
+        grid = pd.date_range(start, end, freq=self.source_frequency.freq, inclusive="left")
+        return len(grid)
+
+    @property
     def features_tag(self) -> str:
         return "features" if self.has_features else "univariate"
 
@@ -209,7 +294,11 @@ class RunConfig(_Strict):
         dataset = str(params["dataset"])
         frequencies = params["frequencies"]
         freq = _frequency(frequencies, str(params["frequency"]))
-        source = _frequency(frequencies, str(params.get("source_frequency", freq.name)))
+        source_name = str(params.get("source_frequency", "auto"))
+        if source_name == "auto":
+            native = dataset_settings(params, dataset).get("source_frequency")
+            source_name = str(native) if native else freq.name
+        source = _frequency(frequencies, source_name)
 
         use_features = _as_bool(params.get("use_features", True))
         declared = (params.get("features") or {}).get(dataset) or []
@@ -231,11 +320,33 @@ class RunConfig(_Strict):
             intervals=IntervalConfig(**params.get("intervals", {})),
             ingestion=IngestionConfig(**params.get("ingestion", {})),
             failure_isolation=FailureIsolationConfig(**params.get("failure_isolation", {})),
-            hierarchy=HierarchyConfig(**params.get("hierarchy", {})),
+            hierarchy=HierarchyConfig(**_hierarchy_params(params, dataset)),
             metrics=MetricsConfig(**params["metrics"]),
             models=models,
             n_jobs=int((params.get("compute") or {}).get("n_jobs", -1)),
         )
+
+
+def dataset_settings(params: Mapping[str, Any], dataset: str) -> dict[str, Any]:
+    """The ``datasets.<dataset>`` entry (empty when missing)."""
+    return dict((params.get("datasets") or {}).get(dataset) or {})
+
+
+def loader_params(params: Mapping[str, Any], run: RunConfig) -> dict[str, Any]:
+    """Loader arguments for the run's dataset: the dataset entry without pipeline keys, with
+    ``frequency_overrides.<run frequency>`` applied on top (e.g. longer synthetic history for
+    monthly runs)."""
+    settings = dataset_settings(params, run.dataset)
+    overrides = (settings.get("frequency_overrides") or {}).get(run.frequency.name) or {}
+    base = {k: v for k, v in settings.items() if k not in DATASET_META_KEYS}
+    return {**base, **overrides}
+
+
+def _hierarchy_params(params: Mapping[str, Any], dataset: str) -> dict[str, Any]:
+    """``hierarchy`` with ``hierarchy.datasets.<dataset>`` applied on top (e.g. its levels)."""
+    hierarchy = dict(params.get("hierarchy") or {})
+    per_dataset = hierarchy.pop("datasets", None) or {}
+    return {**hierarchy, **(per_dataset.get(dataset) or {})}
 
 
 def _frequency(frequencies: Mapping[str, Any], name: str) -> FrequencyConfig:

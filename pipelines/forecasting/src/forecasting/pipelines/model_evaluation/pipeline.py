@@ -9,7 +9,7 @@ def create_pipeline(**kwargs: object) -> Pipeline:
             node(
                 n.run_backtests,
                 inputs=["history", "parameters"],
-                outputs=["backtest_forecasts", "backtest_failures"],
+                outputs=["backtest_forecasts", "backtest_failures", "backtest_fitted"],
                 name="run_backtests",
             ),
             node(
@@ -23,6 +23,31 @@ def create_pipeline(**kwargs: object) -> Pipeline:
                 inputs=["metrics_by_window", "parameters"],
                 outputs="leaderboard",
                 name="build_leaderboard",
+            ),
+            node(
+                n.reconcile_backtests,
+                inputs=[
+                    "backtest_forecasts",
+                    "backtest_fitted",
+                    "leaderboard",
+                    "summing_matrix",
+                    "hierarchy_tags",
+                    "parameters",
+                ],
+                outputs=["reconciled_backtests", "reconciliation_failures"],
+                name="reconcile_backtests",
+            ),
+            node(
+                n.compute_reconciliation_metrics,
+                inputs=["reconciled_backtests", "history", "parameters"],
+                outputs="reconciliation_metrics",
+                name="compute_reconciliation_metrics",
+            ),
+            node(
+                n.build_reconciliation_leaderboard,
+                inputs=["reconciliation_metrics", "parameters"],
+                outputs="reconciliation_leaderboard",
+                name="build_reconciliation_leaderboard",
             ),
         ]
     )

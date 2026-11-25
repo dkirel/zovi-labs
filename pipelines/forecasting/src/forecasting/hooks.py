@@ -36,10 +36,11 @@ class RunContextHook:
         set_active_run(self._run)
         self._tagged = False
         logger.info(
-            "Run: dataset=%s frequency=%s features=%s",
+            "Run: dataset=%s frequency=%s features=%s hierarchy=%s",
             self._run.dataset,
             self._run.frequency.name,
             self._run.feature_names or "none",
+            self._run.hierarchy.enabled,
         )
         for message in self._run.conformal_coverage_warnings():
             logger.warning("%s (raise intervals.conformal_windows in parameters.yml)", message)

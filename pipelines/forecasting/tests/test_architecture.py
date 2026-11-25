@@ -1,4 +1,8 @@
-"""Metrics, selection and reporting consume only the standard frame: no forecasting libraries."""
+"""Metrics, selection and reporting consume only the standard frame: no forecasting libraries.
+
+Only the backend adapters import forecasting libraries, plus hierarchicalforecast in the two
+hierarchy modules (aggregation and reconciliation).
+"""
 
 import ast
 from pathlib import Path
@@ -14,7 +18,10 @@ LIBRARY_FREE = [
     "metrics/registry.py",
     "pipelines/reporting/nodes.py",
     "pipelines/diagnostics/nodes.py",
+    "pipelines/model_evaluation/nodes.py",
+    "pipelines/forecasting/nodes.py",
 ]
+HIERARCHY_MODULES = {"hierarchy.py", "reconciliation.py"}
 
 
 def _imports(path: Path) -> set[str]:
@@ -39,6 +46,25 @@ def test_only_adapters_import_forecasting_libraries() -> None:
         rel = path.relative_to(SRC).as_posix()
         if rel.startswith("models/") and rel.endswith("_backend.py"):
             continue
-        if _imports(path) & FORBIDDEN:
+        allowed = {"hierarchicalforecast"} if rel in HIERARCHY_MODULES else set()
+        if _imports(path) & (FORBIDDEN - allowed):
             offenders.append(rel)
     assert offenders == []
+
+
+def test_hierarchicalforecast_only_in_hierarchy_modules() -> None:
+    users = {
+        path.relative_to(SRC).as_posix()
+        for path in SRC.rglob("*.py")
+        if "hierarchicalforecast" in _imports(path)
+    }
+    assert users == HIERARCHY_MODULES
+
+
+def test_reporting_does_not_load_forecasting_libraries_transitively() -> None:
+    """Reporting must not import modules that import forecasting libraries."""
+    imported = _imports(SRC / "pipelines" / "reporting" / "nodes.py")
+    assert "forecasting" in imported
+    tree = ast.parse((SRC / "pipelines" / "reporting" / "nodes.py").read_text())
+    modules = {n.module for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module}
+    assert not modules & {"forecasting.reconciliation", "forecasting.hierarchy"}

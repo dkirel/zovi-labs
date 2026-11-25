@@ -13,8 +13,14 @@ def create_pipeline(**kwargs: object) -> Pipeline:
                 name="build_summary",
             ),
             node(
+                n.build_reconciliation_summary,
+                inputs=["reconciliation_leaderboard", "parameters"],
+                outputs="reconciliation_summary",
+                name="build_reconciliation_summary",
+            ),
+            node(
                 n.headline_metrics,
-                inputs=["summary", "leaderboard", "parameters"],
+                inputs=["summary", "leaderboard", "reconciliation_summary", "parameters"],
                 outputs="headline_metrics",
                 name="headline_metrics",
             ),

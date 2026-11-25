@@ -179,10 +179,25 @@ def empty_standard(output: OutputConfig) -> pd.DataFrame:
     return frame
 
 
+def empty_fitted() -> pd.DataFrame:
+    """A typed, empty ``FITTED_COLUMNS`` frame (runs without in-sample values)."""
+    return pd.DataFrame(
+        {
+            ID: pd.Series(dtype=str),
+            DS: pd.Series(dtype="datetime64[ns]"),
+            CUTOFF: pd.Series(dtype="datetime64[ns]"),
+            MODEL: pd.Series(dtype=str),
+            Y: pd.Series(dtype=float),
+            YHAT: pd.Series(dtype=float),
+        }
+    )
+
+
 __all__ = [
     "FITTED_COLUMNS",
     "STANDARD_KEYS",
     "ForecastBackend",
+    "empty_fitted",
     "empty_standard",
     "finalize_standard",
     "merge_exog",

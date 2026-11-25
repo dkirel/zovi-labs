@@ -1,4 +1,8 @@
-"""Built-in dataset sources: synthetic, m5, and a favorita stub."""
+"""Built-in dataset sources: synthetic, m5, tourism, and a favorita stub.
+
+Features must cover the forecast horizon in *source* periods (``RunConfig.source_future_periods``),
+so a daily source still covers a monthly horizon after resampling.
+"""
 
 from __future__ import annotations
 
@@ -9,6 +13,7 @@ from forecasting.config import RunConfig
 from forecasting.datasets.base import SourceData, register_source
 from forecasting.datasets.m5 import M5Config, load_m5
 from forecasting.datasets.synthetic import SyntheticConfig, generate_synthetic
+from forecasting.datasets.tourism import TourismConfig, load_tourism
 
 
 @register_source("synthetic")
@@ -17,13 +22,18 @@ def synthetic_source(params: dict[str, Any], run: RunConfig, raw_dir: Path) -> S
         SyntheticConfig(**params),
         freq=run.source_frequency.freq,
         season_length=run.source_frequency.season_length,
-        horizon=run.source_frequency.horizon,
+        horizon=run.source_future_periods,
     )
 
 
 @register_source("m5")
 def m5_source(params: dict[str, Any], run: RunConfig, raw_dir: Path) -> SourceData:
-    return load_m5(M5Config(**params), raw_dir / "m5", horizon=run.source_frequency.horizon)
+    return load_m5(M5Config(**params), raw_dir / "m5", horizon=run.source_future_periods)
+
+
+@register_source("tourism")
+def tourism_source(params: dict[str, Any], run: RunConfig, raw_dir: Path) -> SourceData:
+    return load_tourism(TourismConfig(**params), raw_dir / "tourism")
 
 
 @register_source("favorita")

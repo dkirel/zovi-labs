@@ -2,7 +2,8 @@
 #   kedro run --params "dataset=m5,frequency=daily,use_features=false"
 dataset: synthetic          # synthetic | m5 | favorita (stub); see parameters_datasets.yml
 frequency: daily            # a key of `frequencies` in parameters_frequency.yml
-source_frequency: daily     # frequency of the raw data; resampled to `frequency` when different
+source_frequency: auto      # frequency of the raw data (auto = the dataset's `source_frequency`
+                            # in parameters_datasets.yml); resampled to `frequency` when coarser
 use_features: true          # false forces univariate mode even when features are declared
 
 compute:
@@ -14,6 +15,9 @@ ingestion:
     target: zero            # zero | nan | ffill
     features: ffill         # zero | nan | ffill
   short_history: drop       # drop | flag series shorter than the backtest needs
+  # Resampling to a coarser frequency (e.g. daily -> monthly): target is summed, features use
+  # their `agg`. A period is kept only if every source period in it is present, except the first
+  # period of a series that launched mid-period (after trimming leading zeros).
   max_history_periods: null # optional cap on history length (most recent N periods)
 
 intervals:

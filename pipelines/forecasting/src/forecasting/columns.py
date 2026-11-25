@@ -12,6 +12,7 @@ from forecasting.config import OutputConfig
 
 ID, DS, CUTOFF, MODEL, Y, YHAT = "unique_id", "ds", "cutoff", "model", "y", "yhat"
 HIER_LEVEL = "hier_level"
+RECONCILIATION_METHOD = "reconciliation_method"
 BOTTOM_LEVEL = "bottom"
 STANDARD_KEYS = [ID, DS, CUTOFF, MODEL, Y, YHAT]
 FAILURE_COLUMNS = [ID, MODEL, "stage", "error"]

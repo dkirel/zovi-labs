@@ -8,16 +8,16 @@ from typing import Any
 
 import pandas as pd
 
-from forecasting.config import RunConfig
+from forecasting.config import RunConfig, loader_params
 from forecasting.datasets.base import get_source
 
 logger = logging.getLogger(__name__)
 
 
 def load_source(parameters: dict[str, Any]) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """Load the configured dataset. Downloads (M5) are cached under ``paths.raw_dir``."""
+    """Load the configured dataset. Downloads (M5, Tourism) are cached under ``paths.raw_dir``."""
     run = RunConfig.from_params(parameters)
-    dataset_params = (parameters.get("datasets") or {}).get(run.dataset) or {}
+    dataset_params = loader_params(parameters, run)
     raw_dir = Path((parameters.get("paths") or {}).get("raw_dir", "data/01_raw"))
     data = get_source(run.dataset)(dataset_params, run, raw_dir)
     logger.info(
