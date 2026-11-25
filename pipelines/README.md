@@ -7,7 +7,7 @@ Kedro is required here: no plain scripts or other orchestrators.
 
 | Project | What it does |
 |---|---|
-| [`forecasting/`](forecasting/README.md) | Config-driven multi-library forecasting (statsforecast, mlforecast) with diagnostics, backtesting, champion selection, quantile forecasts and MLflow tracking. `make forecast-daily`, `make forecast-m5`. |
+| [`forecasting/`](forecasting/README.md) | Config-driven multi-library forecasting (statsforecast, mlforecast) with diagnostics, backtesting, champion selection, hierarchical reconciliation (hierarchicalforecast), daily and monthly frequencies, quantile forecasts and MLflow tracking. `make forecast-daily`, `make forecast-m5`, `make forecast-monthly`, `make forecast-tourism`. |
 
 ## Adding a pipeline
 
