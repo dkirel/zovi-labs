@@ -1,0 +1,135 @@
+# Outputs are partitioned per run: <layer>/<dataset>/<frequency>/<features|univariate>/...
+# The partition comes from the resolved run config (forecasting.run_context), i.e. from the same
+# parameters the nodes use: parameters*.yml, conf/local overrides and --params. "features" means
+# features are actually used (declared for the dataset and use_features on).
+# Intermediate frames inside a pipeline are in-memory (Kedro default) and not listed here.
+
+_run: ${run:partition}
+_raw: data/01_raw/${run:dataset}
+
+_parquet: &parquet
+  type: pandas.ParquetDataset
+
+_artifact: &artifact
+  type: kedro_mlflow.io.artifacts.MlflowArtifactDataset
+
+# ---------------------------------------------------------------- data_preparation
+raw_target:
+  <<: *parquet
+  filepath: ${_raw}/target.parquet
+
+raw_features:
+  <<: *parquet
+  filepath: ${_raw}/features.parquet
+
+raw_series_meta:
+  <<: *parquet
+  filepath: ${_raw}/series_meta.parquet
+
+# ---------------------------------------------------------------- data_ingestion
+history:
+  <<: *parquet
+  filepath: data/03_primary/${_run}/history.parquet
+
+future_features:
+  <<: *parquet
+  filepath: data/03_primary/${_run}/future_features.parquet
+
+hierarchy_tags:
+  <<: *parquet
+  filepath: data/03_primary/${_run}/hierarchy_tags.parquet
+
+summing_matrix:
+  <<: *parquet
+  filepath: data/03_primary/${_run}/summing_matrix.parquet
+
+ingestion_report:
+  <<: *artifact
+  artifact_path: reports
+  dataset:
+    <<: *parquet
+    filepath: data/08_reporting/${_run}/ingestion_report.parquet
+
+# ---------------------------------------------------------------- diagnostics
+series_diagnostics:
+  <<: *artifact
+  artifact_path: reports
+  dataset:
+    <<: *parquet
+    filepath: data/08_reporting/${_run}/series_diagnostics.parquet
+
+feature_correlations:
+  <<: *parquet
+  filepath: data/08_reporting/${_run}/feature_correlations.parquet
+
+diagnostics_plots:
+  <<: *artifact
+  artifact_path: plots
+  dataset:
+    type: matplotlib.MatplotlibDataset
+    filepath: data/08_reporting/${_run}/diagnostics
+    overwrite: true
+    save_args: {format: png, dpi: 110}
+
+# ---------------------------------------------------------------- model_evaluation
+backtest_forecasts:
+  <<: *parquet
+  filepath: data/07_model_output/${_run}/backtest_forecasts.parquet
+
+backtest_failures:
+  <<: *parquet
+  filepath: data/07_model_output/${_run}/backtest_failures.parquet
+
+metrics_by_window:
+  <<: *parquet
+  filepath: data/07_model_output/${_run}/metrics_by_window.parquet
+
+leaderboard:
+  <<: *artifact
+  artifact_path: reports
+  dataset:
+    <<: *parquet
+    filepath: data/07_model_output/${_run}/leaderboard.parquet
+
+# ---------------------------------------------------------------- forecasting
+raw_forecasts:
+  <<: *parquet
+  filepath: data/07_model_output/${_run}/raw_forecasts.parquet
+
+forecast_failures:
+  <<: *parquet
+  filepath: data/07_model_output/${_run}/forecast_failures.parquet
+
+forecasts:  # the forecast contract (README > Forecast output contract)
+  <<: *artifact
+  artifact_path: forecasts
+  dataset:
+    <<: *parquet
+    filepath: data/07_model_output/${_run}/forecasts.parquet
+
+# ---------------------------------------------------------------- reporting
+summary:
+  <<: *artifact
+  artifact_path: reports
+  dataset:
+    <<: *parquet
+    filepath: data/08_reporting/${_run}/summary.parquet
+
+run_failures:
+  <<: *artifact
+  artifact_path: reports
+  dataset:
+    <<: *parquet
+    filepath: data/08_reporting/${_run}/failures.parquet
+
+forecast_plots:
+  <<: *artifact
+  artifact_path: plots
+  dataset:
+    type: matplotlib.MatplotlibDataset
+    filepath: data/08_reporting/${_run}/forecasts
+    overwrite: true
+    save_args: {format: png, dpi: 110}
+
+headline_metrics:
+  type: kedro_mlflow.io.metrics.MlflowMetricsHistoryDataset

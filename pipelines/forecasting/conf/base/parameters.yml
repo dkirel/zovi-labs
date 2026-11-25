@@ -1,0 +1,32 @@
+# Run selectors. Override any of these per run, e.g.
+#   kedro run --params "dataset=m5,frequency=daily,use_features=false"
+dataset: synthetic          # synthetic | m5 | favorita (stub); see parameters_datasets.yml
+frequency: daily            # a key of `frequencies` in parameters_frequency.yml
+source_frequency: daily     # frequency of the raw data; resampled to `frequency` when different
+use_features: true          # false forces univariate mode even when features are declared
+
+compute:
+  n_jobs: -1                # passed to every library call and to joblib in diagnostics
+
+ingestion:
+  trim_leading_zeros: true  # drop zeros before each series' first non-zero value
+  gap_fill:
+    target: zero            # zero | nan | ffill
+    features: ffill         # zero | nan | ffill
+  short_history: drop       # drop | flag series shorter than the backtest needs
+  max_history_periods: null # optional cap on history length (most recent N periods)
+
+intervals:
+  method: native            # native (conformal only for models without native intervals) | conformal
+  # Calibration windows for conformal intervals (TSB, Croston, LightGBM). With n windows the
+  # finite-sample guarantee holds up to the n/(n+1) level: 10 covers 80% (q10/q90) but not 95%
+  # (needs 19; a warning is logged). Cost: those models need conformal_windows × h + 1 training
+  # points (series with less skip them) and LightGBM trains (1 + windows) times per fit.
+  # Measured on M5 (TSB, h=30): 2 -> 63%/69% coverage at 80/95, 10 -> 79%/91%, 20 -> 81%/93%.
+  conformal_windows: 10
+
+failure_isolation:
+  enabled: true             # on a failed library call, retry per model and isolate failing series
+
+paths:
+  raw_dir: data/01_raw      # download cache for benchmark datasets (git-ignored)

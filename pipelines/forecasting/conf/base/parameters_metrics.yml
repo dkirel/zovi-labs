@@ -1,0 +1,5 @@
+# Metric registry: src/forecasting/metrics/registry.py
+metrics:
+  enabled: [mae, rmse, smape, wape, mase, bias, coverage, pinball]
+  primary: mase       # champion selection metric
+  tie_breaker: wape   # also used per series when the primary is undefined/infinite

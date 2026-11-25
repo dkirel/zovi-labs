@@ -8,10 +8,11 @@
 #   - App:              "apps/<name>"
 # Each member needs its own pyproject.toml. Then run `make setup` and add a
 # path filter for it in .github/workflows/ci.yml.
-members = ["shared"]
+members = ["shared", "pipelines/forecasting"]
 
 [dependency-groups]
 dev = [
+    "pandas-stubs>=2.2,<3",
     "pre-commit>=4.0",
     "pyright>=1.1.390",
     "pytest>=8.3",
@@ -39,8 +40,12 @@ select = [
     "N",   # pep8-naming
 ]
 
+[tool.ruff.lint.pep8-naming]
+# ML convention: feature matrices are `X` (also used by the Nixtla APIs as `X_df`, `X_future`).
+extend-ignore-names = ["X", "X_*"]
+
 [tool.ruff.lint.isort]
-known-first-party = ["workflows_shared"]
+known-first-party = ["workflows_shared", "forecasting"]
 
 # ---------------------------------------------------------------- pyright
 [tool.pyright]

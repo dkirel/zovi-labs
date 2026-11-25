@@ -1,0 +1,42 @@
+# One entry per model. `backend` picks the library adapter (src/forecasting/models/registry.py).
+# `class` + `params` instantiate the model. `auto` params are resolved at runtime from the active
+# frequency (e.g. season_length). `frequencies` optionally restricts a model to some frequencies.
+# `use_exog: false` keeps a model univariate even when the run uses features (default true).
+models:
+  - name: naive
+    backend: statsforecast
+    class: Naive
+  - name: seasonal_naive
+    backend: statsforecast
+    class: SeasonalNaive
+    params: {season_length: auto}
+  - name: auto_arima
+    backend: statsforecast
+    class: AutoARIMA            # uses features as exog when present
+    # Reduced order search: ~10x faster than the full search on M5 for ~2% worse MASE
+    # (docs/benchmarks/forecasting-runtimes.md). AutoARIMA was ~95% of backtest time.
+    params: {season_length: auto, approximation: true, max_p: 2, max_q: 2, max_P: 1, max_Q: 1}
+  # Full order search (the statsforecast defaults), if accuracy matters more than run time:
+  # - name: auto_arima_full
+  #   backend: statsforecast
+  #   class: AutoARIMA
+  #   params: {season_length: auto}
+  - name: auto_ets
+    backend: statsforecast
+    class: AutoETS
+    params: {season_length: auto}
+  - name: croston
+    backend: statsforecast
+    class: CrostonOptimized
+    frequencies: [daily]
+  - name: croston_tsb
+    backend: statsforecast
+    class: TSB
+    params: {alpha_d: 0.2, alpha_p: 0.2}
+    frequencies: [daily]
+  - name: lgbm_global
+    backend: mlforecast
+    class: lightgbm.LGBMRegressor
+    params: {n_estimators: 500, learning_rate: 0.05, verbosity: -1, random_state: 0}
+    features: {lags: [1, 7, 14, 28], date_features: [dayofweek, month]}   # uses exog when present
+    frequencies: [daily]

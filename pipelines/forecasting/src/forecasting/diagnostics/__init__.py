@@ -1,0 +1,1 @@
+"""Per-series diagnostic statistics."""

@@ -1,0 +1,11 @@
+# Known-future features per dataset. An empty list (or a missing entry) means univariate.
+# `agg` sets how each feature rolls up to coarser frequencies and hierarchy levels:
+# sum | mean | max | min | first | last
+features:
+  m5:
+    - {name: sell_price, agg: mean}
+    - {name: snap, agg: sum}
+    - {name: event_flag, agg: max}
+  tourism: []
+  synthetic:
+    - {name: promo, agg: sum}

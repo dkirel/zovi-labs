@@ -6,48 +6,88 @@ on:
   push:
     branches: [develop, master]
 
+# dorny/paths-filter lists the PR's changed files through the API on pull_request events.
+permissions:
+  contents: read
+  pull-requests: read
+
 jobs:
-  lint-and-test:
+  # Detect which projects changed. Root tooling changes (pyproject, lockfile, CI) run everything.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      shared: ${{ steps.filter.outputs.shared }}
+      forecasting: ${{ steps.filter.outputs.forecasting }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            root: &root
+              - 'pyproject.toml'
+              - 'uv.lock'
+              - '.github/workflows/ci.yml'
+            shared:
+              - *root
+              - 'shared/**'
+            forecasting:
+              - *root
+              - 'shared/**'
+              - 'pipelines/forecasting/**'
+
+  lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
-
-      - name: Install Python
-        run: uv python install 3.11
-
-      - name: Install dependencies
-        run: uv sync --all-packages
-
+      - run: uv python install 3.11
+      - run: uv sync --all-packages
       - name: Lint
         run: |
           uv run ruff check .
           uv run ruff format --check .
           uv run pyright
 
-      - name: Test
-        run: uv run pytest
+  test-shared:
+    needs: changes
+    if: needs.changes.outputs.shared == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv python install 3.11
+      - run: uv sync --all-packages
+      - run: uv run pytest shared
 
-  # Per-project path filters go here as projects are added. For example, use
-  # dorny/paths-filter to detect changes, then run a job per project:
-  #
-  # changes:
-  #   runs-on: ubuntu-latest
-  #   outputs:
-  #     shared: ${{ steps.filter.outputs.shared }}
-  #     my_agent: ${{ steps.filter.outputs.my_agent }}
-  #   steps:
-  #     - uses: actions/checkout@v4
-  #     - uses: dorny/paths-filter@v3
-  #       id: filter
-  #       with:
-  #         filters: |
-  #           shared:
-  #             - 'shared/**'
-  #           my_agent:
-  #             - 'agents/my_agent/**'
-  #             - 'shared/**'
+  test-forecasting:
+    needs: changes
+    if: needs.changes.outputs.forecasting == 'true'
+    runs-on: ubuntu-latest
+    env:
+      KEDRO_DISABLE_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv python install 3.11
+      - run: uv sync --all-packages
+      - run: uv run pytest pipelines/forecasting
+
+  # Single stable check for branch protection: passes when every job that ran passed
+  # (skipped path-filtered jobs count as passing).
+  ci-ok:
+    if: always()
+    needs: [changes, lint, test-shared, test-forecasting]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check job results
+        run: |
+          results='${{ toJSON(needs.*.result) }}'
+          echo "$results"
+          if echo "$results" | grep -qE '"(failure|cancelled)"'; then exit 1; fi

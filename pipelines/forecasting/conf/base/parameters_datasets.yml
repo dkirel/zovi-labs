@@ -1,0 +1,39 @@
+# Dataset sources (see src/forecasting/datasets/). Selected with `dataset`.
+datasets:
+  synthetic:
+    n_states: 2
+    stores_per_state: 2
+    n_depts: 2
+    items_per_dept: 3          # 2*2*2*3 = 24 bottom-level series
+    n_periods: 540
+    start: "2023-01-01"
+    base_level: [5.0, 40.0]
+    trend: 0.3
+    seasonalities:
+      - {period: auto, amplitude: 0.3}     # auto = the frequency's season_length
+      - {period: 365.25, amplitude: 0.15}
+    noise: 0.1
+    intermittent_share: 0.2
+    intermittent_occurrence: 0.3
+    leading_zeros_share: 0.2
+    leading_zeros_max: 60
+    with_promo: true
+    promo_probability: 0.1
+    promo_lift: 0.6
+    missing_rate: 0.0
+    seed: 42
+
+  m5:
+    category: FOODS
+    stores: [CA_1, CA_2, TX_1, WI_1]
+    n_items: 25                # 25 items x 4 stores = 100 bottom-level series
+    item_selection: top_volume # top_volume | random
+    seed: 42
+    start_date: "2014-01-01"   # keep ~2.3 years of daily history
+    # datasetsforecast's default github.com/.../raw/... URL is refused by some proxies; this mirror
+    # serves the same file. Downloaded once into data/01_raw/m5/m5/datasets/.
+    download_url: https://raw.githubusercontent.com/Nixtla/m5-forecasts/main/datasets/m5.zip
+    holdout_periods: auto      # days cut from the target so real future features cover the
+                               # horizon; auto = horizon (an explicit value must be >= horizon)
+
+  favorita: {}                 # stub: raises NotImplementedError until wired up
