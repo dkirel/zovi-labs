@@ -24,10 +24,13 @@ make forecast-m5 SKIP_PREP=true          # start at ingestion, reusing data/01_r
 make forecast-monthly                    # synthetic daily data rolled up to monthly
 make forecast-m5 FREQUENCY=monthly USE_FEATURES=false   # M5 rolled up to monthly
 make forecast-tourism                    # Tourism Large: monthly, grouped hierarchy, no features
+make forecast-m5 HIERARCHY=false         # any target: flat bottom-level series only
 mlflow ui --backend-store-uri sqlite:///pipelines/forecasting/mlflow.db   # browse runs
 ```
 
-Or from this folder: `uv run kedro run --params "dataset=synthetic,frequency=daily,use_features=true"`.
+Or from this folder: `uv run kedro run --params "dataset=synthetic,frequency=daily,use_features=true,hierarchy.enabled=true"`.
+The hierarchy is off in `conf/base` (flat series); the make targets turn it on
+(`HIERARCHY=true` by default).
 Any single stage runs with `kedro run -p <pipeline>`, and `kedro run --from-nodes validate_inputs`
 skips data preparation (what `SKIP_PREP=true` does).
 
@@ -243,7 +246,7 @@ daily history and future features for the monthly horizon (`frequency_overrides.
 
 ```yaml
 hierarchy:
-  enabled: true                 # false: flat bottom-level series only
+  enabled: false                # on via the make targets / --params "hierarchy.enabled=true"
   levels:                       # top to bottom; the last level is the bottom
     - [total]                   # a constant column, added automatically
     - [state_id]
@@ -264,15 +267,20 @@ How it works:
    name is the `hier_level` of its nodes. Levels may form a grouped structure (e.g. Tourism's
    `[purpose]` and `[state, purpose]`) as long as the bottom level contains every column.
    Constant columns such as `total` are handled for you. Series are extended to a common last
-   timestamp (a discontinued item contributes zeros) so every node shares the forecast origin.
+   timestamp so every node shares the forecast origin. The padded tail is always zero ("not
+   sold"), whatever `ingestion.gap_fill.target` is, and is counted in the ingestion report's
+   `end_padded`. Flat runs keep each series' own end.
 2. **Base forecasts**: every node at every level is backtested and forecast with every model;
    the per-series leaderboard picks a champion per node.
 3. **Reconciliation backtests** (`model_evaluation.reconcile_backtests`): in each backtest
    window, the per-node champions are reconciled with every configured method, using the
    champions' in-sample fitted values (MinTrace shrinkage and bootstrap intervals need the
-   residuals). The results are scored with the same metric registry, and
-   `reconciliation_leaderboard` ranks the methods and `none` (unreconciled) per level and over
-   `all` levels, with each method's gain over `none`.
+   residuals; only the timestamps every node shares are used, since champions from different
+   backends start their fitted values at different points). The results are scored with the
+   same metric registry, and `reconciliation_leaderboard` ranks the methods and `none`
+   (unreconciled) per level and over `all` levels, with each method's gain over `none`. All
+   methods are compared on the same windows: a window that couldn't be reconciled is dropped
+   for `none` too, and a method that failed in any window is excluded from selection.
 4. **Selection**: the best method at `selection_level` by the primary metric (mean over the
    nodes and windows of that level; `all` = every node) is used for the forecasts. If `none` wins,
    the forecasts stay unreconciled.
@@ -284,7 +292,8 @@ Details:
   hierarchical structure, so it fails on Tourism's grouped levels) is logged in
   `reconciliation_failures` and skipped without affecting the others.
 - Quantiles and intervals are reconciled with `intervals_method`. TopDown (forecast proportions)
-  only supports bootstrap and falls back to it.
+  only supports bootstrap, so it always uses bootstrap (decided from a static map, not from
+  library error messages).
 - With `output.clip_negative: true` (demand), MinTrace is solved with non-negativity constraints.
   Clipping negative reconciled values afterwards would break coherence. hierarchicalforecast
   supports normality intervals only for non-negative MinTrace, so those are used.
@@ -303,6 +312,11 @@ none`), plus the selected method's reconciled forecast of each node's champion. 
 forecast when a method was selected, otherwise the base champion. Column order is stable. New
 contract versions may add rows, but not rename or remove columns.
 
+**Version 2.0** (this version) keeps the 1.0 columns, but adds reconciled rows. A reconciled row
+carries its node's champion `model` and `rank` 1, so `rank == 1` (or `model == <champion>`) can
+match two rows per series and timestamp: the base and the reconciled forecast. **`is_champion`
+is the only supported selector.** In 1.0, `rank == 1` was equivalent to `is_champion`.
+
 | Column | Type | Meaning |
 |---|---|---|
 | `unique_id` | string | Node id: level values joined with `/` (`total`, `CA`, `CA/CA_1`, …, `CA/CA_1/FOODS_1/FOODS_1_001`) |
@@ -318,7 +332,7 @@ contract versions may add rows, but not rename or remove columns.
 | `forecast_origin` | datetime64[ns] | Last history timestamp of the series |
 | `frequency` | string | Frequency name, e.g. `daily` |
 | `dataset` | string | Dataset name |
-| `contract_version` | string | `1.0` |
+| `contract_version` | string | `2.0` |
 
 Notes:
 - Quantiles come from interval bounds: `q` < 0.5 is the lower bound of level `100·(1−2q)`, `q` > 0.5 is the

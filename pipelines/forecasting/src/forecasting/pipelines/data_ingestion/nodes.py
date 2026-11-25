@@ -102,22 +102,41 @@ def fill_gaps(
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Insert missing timestamps per series and fill them explicitly; attach features.
 
-    With the hierarchy enabled every series is extended to the common last timestamp (a
-    discontinued item contributes the gap-fill value, e.g. zero demand), so every node shares the
-    same forecast origin and backtest cutoffs, which reconciliation requires.
+    Gaps inside a series are filled with ``ingestion.gap_fill.target``. With the hierarchy
+    enabled every series is also extended to the common last timestamp, so every node shares the
+    same forecast origin and backtest cutoffs (reconciliation requires it). That tail means "not
+    sold" (a discontinued item), not "missing", so it is always zero whatever the gap-fill
+    strategy: ``ffill`` would invent demand and ``nan`` would break model fitting. Extended
+    periods are reported in ``end_padded``.
     """
     run = RunConfig.from_params(parameters)
     freq = run.source_frequency.freq
+    own_end = target.groupby(ID)[DS].max()
     end = "global" if run.hierarchy.enabled else "per_serie"
     filled = uf_fill_gaps(target, freq=freq, start="per_serie", end=end)
     filled = _normalize_keys(filled)
-    gap_rows = filled[Y].isna() & ~filled.set_index(KEYS).index.isin(
-        target.loc[target[Y].isna()].set_index(KEYS).index
+    padded = (filled[DS] > filled[ID].map(own_end)).to_numpy()
+    gap_rows = (
+        filled[Y].isna()
+        & ~padded
+        & ~filled.set_index(KEYS).index.isin(target.loc[target[Y].isna()].set_index(KEYS).index)
     )
-    report = (
-        gap_rows.groupby(filled[ID]).sum().astype("int64").rename("gaps_filled").rename_axis(ID)
-    ).reset_index()
+    report = pd.DataFrame(
+        {
+            "gaps_filled": gap_rows.groupby(filled[ID]).sum().astype("int64"),
+            "end_padded": pd.Series(padded, index=filled.index).groupby(filled[ID]).sum(),
+        }
+    )
+    report = report.astype("int64").rename_axis(ID).reset_index()
+    filled.loc[padded, Y] = 0.0
     filled = _apply_fill(filled, [Y], run.ingestion.gap_fill.target)
+    if padded.any():
+        logger.info(
+            "Extended %d series that end early to the common last timestamp with zeros "
+            "(%d periods)",
+            int((report["end_padded"] > 0).sum()),
+            int(padded.sum()),
+        )
 
     names = run.feature_names
     if names:
@@ -315,6 +334,8 @@ def build_ingestion_report(
     report["partial_periods_dropped"] = report["partial_periods_dropped"].fillna(0).astype("int64")
     report["all_zero_removed"] = report["history_length"].isna()
     report["gaps_filled"] = report["gaps_filled"].fillna(0).astype("int64")
+    if "end_padded" in report:
+        report["end_padded"] = report["end_padded"].fillna(0).astype("int64")
     report["history_length"] = report["history_length"].fillna(0).astype("int64")
     for col in ("short_history", "dropped_short_history"):
         report[col] = report[col].astype("boolean").fillna(False).astype(bool)

@@ -75,7 +75,7 @@ class OutputConfig(_Strict):
     quantiles: list[float] = Field(default_factory=list)
     interval_levels: list[float] = Field(default_factory=list)
     clip_negative: bool = True
-    contract_version: str = "1.0"
+    contract_version: str = "2.0"
 
     @field_validator("quantiles")
     @classmethod

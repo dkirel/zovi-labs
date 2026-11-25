@@ -17,7 +17,8 @@ def test_from_params_resolves_active_frequency_and_features(params: dict[str, An
     assert run.features_tag == "features"
 
 
-def test_shipped_config_enables_the_hierarchy() -> None:
+def test_shipped_config_keeps_the_hierarchy_off() -> None:
+    """Off in base (the make targets turn it on with hierarchy.enabled=true)."""
     import yaml
 
     conf = Path(__file__).resolve().parents[1] / "conf" / "base"
@@ -25,7 +26,8 @@ def test_shipped_config_enables_the_hierarchy() -> None:
     for path in sorted(conf.glob("parameters*.yml")):
         params.update(yaml.safe_load(path.read_text()) or {})
     run = RunConfig.from_params(params)
-    assert run.hierarchy.enabled and run.hierarchy.selection_level == "all"
+    assert not run.hierarchy.enabled and run.hierarchy.selection_level == "all"
+    assert run.output.contract_version == "2.0"
     assert run.hierarchy.reconciliation == ["BottomUp", "TopDown", "MinTraceOLS", "MinTraceShrink"]
 
 

@@ -31,7 +31,15 @@ dataset, and sometimes the unreconciled forecasts are more accurate.
 - **Contract: rows, not columns.** Base rows for every model (`reconciliation_method = none`) plus
   reconciled rows of each node's champion. `is_champion` marks exactly one row per series and
   timestamp, the forecast to use: reconciled when a method was selected, otherwise the base
-  champion. Columns are unchanged from contract 1.0.
+  champion. Columns are unchanged, but `rank == 1` is no longer unique per series and
+  timestamp, so the contract is bumped to **2.0** and `is_champion` is the only supported
+  selector.
+- **Like-for-like method comparison.** Methods are scored on the same windows: windows that
+  couldn't be reconciled are dropped for `none` too, and a method that failed in any window is
+  excluded from selection. In-sample residuals are restricted to timestamps every node shares
+  (champions from mlforecast have no fitted values for their first lags).
+- **Off by default.** `conf/base` keeps the hierarchy off (flat runs need no hierarchy metadata
+  and skip the ~25% overhead); the make targets turn it on.
 - **Resampling in ingestion**: daily data rolls up to monthly (target summed, features by
   `agg`), keeping only complete periods (except a launch period), so monthly runs and monthly
   hierarchies reuse the same pipeline.

@@ -209,6 +209,25 @@ def compute_reconciliation_metrics(
     return table[front + [c for c in table.columns if c not in front]]
 
 
+def comparable_windows(metrics: pd.DataFrame) -> tuple[pd.DataFrame, list[str]]:
+    """Keep only what can be compared like for like.
+
+    The windows are those that were reconciled (a window skipped because a node had no champion
+    forecast is dropped for ``none`` too). A method missing any of those windows (it failed
+    there) is excluded from selection rather than averaged over fewer windows. Returns the
+    filtered metrics and the excluded methods.
+    """
+    method = metrics[RECONCILIATION_METHOD]
+    reconciled = metrics.loc[method != NO_RECONCILIATION, CUTOFF]
+    windows = set(reconciled)
+    if not windows:
+        return metrics.iloc[0:0], []
+    have = metrics.groupby(RECONCILIATION_METHOD)[CUTOFF].agg(lambda c: set(c) & windows)
+    excluded = sorted(str(m) for m, w in have.items() if w != windows)
+    keep = metrics[CUTOFF].isin(windows) & ~method.isin(excluded)
+    return metrics[keep], excluded
+
+
 def build_reconciliation_leaderboard(
     reconciliation_metrics: pd.DataFrame, parameters: dict[str, Any]
 ) -> pd.DataFrame:
@@ -226,8 +245,18 @@ def build_reconciliation_leaderboard(
                 "gain_vs_none": pd.Series(dtype=float),
             }
         )
+    comparable, excluded = comparable_windows(reconciliation_metrics)
+    if excluded:
+        logger.warning(
+            "Reconciliation methods %s failed in some backtest windows and are excluded from "
+            "selection (see reconciliation_failures)",
+            excluded,
+        )
+    if comparable.empty:
+        logger.warning("No backtest window was reconciled; forecasts stay unreconciled")
+        return build_reconciliation_leaderboard(comparable, parameters)
     board = rank_reconciliation_methods(
-        reconciliation_metrics,
+        comparable,
         run.metrics.primary,
         run.metrics.tie_breaker,
         run.hierarchy.selection_level,

@@ -92,6 +92,33 @@ def test_fill_gaps_strategies(make_params_fn: Any, strategy: str, expected: floa
     assert (np.isnan(val) and np.isnan(expected)) or val == expected
 
 
+@pytest.mark.parametrize("strategy", ["zero", "ffill", "nan"])
+def test_hierarchy_end_extension_is_always_zero(make_params_fn: Any, strategy: str) -> None:
+    """With the hierarchy, a series that ends early is padded to the common end with zeros
+    ("not sold"), whatever the gap-fill strategy; inner gaps still use the strategy."""
+    params = make_params_fn(hierarchical=True)
+    params["ingestion"]["gap_fill"]["target"] = strategy
+    early = _frame("early", [5.0, 6.0, 7.0]).iloc[[0, 2]]  # inner gap on day 2
+    target = pd.concat([early, _frame("long", [1.0, 2.0, 3.0, 4.0, 5.0])])
+    features = target[["unique_id", "ds"]].assign(promo=1.0)
+    out, report = n.fill_gaps(target, features, params)
+    series = out[out["unique_id"] == "early"].set_index("ds")["y"]
+    assert len(series) == 5
+    assert series.iloc[-2:].tolist() == [0.0, 0.0]  # padded tail
+    inner = series.iloc[1]
+    assert {"zero": inner == 0.0, "ffill": inner == 5.0, "nan": np.isnan(inner)}[strategy]
+    rep = report.set_index("unique_id")
+    assert rep.loc["early", "end_padded"] == 2 and rep.loc["early", "gaps_filled"] == 1
+    assert rep.loc["long", "end_padded"] == 0
+
+
+def test_flat_runs_keep_series_ends(params: dict[str, Any]) -> None:
+    target = pd.concat([_frame("early", [5.0, 6.0]), _frame("long", [1.0, 2.0, 3.0, 4.0])])
+    out, report = n.fill_gaps(target, target[["unique_id", "ds"]].assign(promo=1.0), params)
+    assert out.groupby("unique_id").size().to_dict() == {"early": 2, "long": 4}
+    assert (report["end_padded"] == 0).all()
+
+
 def test_fill_gaps_attaches_and_fills_features(params: dict[str, Any]) -> None:
     target = _frame("a", [1, 2, 3, 4])
     features = target[["unique_id", "ds"]].assign(promo=[1.0, np.nan, 0.0, 1.0])

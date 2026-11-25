@@ -12,9 +12,14 @@ from forecasting.hierarchy import tags_dict
 from forecasting.pipelines.forecasting import nodes as fc
 from forecasting.pipelines.model_evaluation import nodes as ev
 from forecasting.pipelines.reporting import nodes as rp
-from forecasting.reconciliation import METHOD_FACTORIES, reconcile_champions
+from forecasting.reconciliation import (
+    METHOD_FACTORIES,
+    balanced_insample,
+    intervals_method_for,
+    reconcile_champions,
+)
 from forecasting.schemas import contract_schema
-from forecasting.selection import champion_frames, selected_method
+from forecasting.selection import champion_frames, rank_available, selected_method
 
 ALL_METHODS = list(METHOD_FACTORIES)
 
@@ -97,7 +102,7 @@ def test_failing_method_is_isolated_and_intervals_fall_back(
         window, fit, evaluated["S"], tags, run.hierarchy, run.output, ["BottomUp", "TopDown"]
     )
     assert fails == [] and set(rec["reconciliation_method"]) == {"BottomUp", "TopDown"}
-    assert "using bootstrap" in caplog.text  # TopDown has no normality intervals
+    assert "TopDown: using bootstrap intervals" in caplog.text  # its only interval method
 
     # without in-sample values MinTraceShrink (residuals) and TopDown's bootstrap intervals fail;
     # each failure is recorded and the other methods still run
@@ -263,3 +268,114 @@ def test_reconciliation_reporting(evaluated: dict[str, Any]) -> None:
     metrics = rp.headline_metrics(series_summary, leaderboard, summary, e["params"])
     assert "reconciliation_selected_gain_vs_none" in metrics
     assert any(k.startswith("reconciliation_best_gain_vs_none__") for k in metrics)
+
+
+def test_intervals_method_is_chosen_statically(hier_params: dict[str, Any]) -> None:
+    run = RunConfig.from_params(hier_params)
+    assert intervals_method_for("TopDown", run.hierarchy, nonnegative=False) == "bootstrap"
+    assert intervals_method_for("MinTraceShrink", run.hierarchy, nonnegative=True) == "normality"
+    boot = run.hierarchy.model_copy(update={"intervals_method": "bootstrap"})
+    assert intervals_method_for("MinTraceShrink", boot, nonnegative=False) == "bootstrap"
+    assert intervals_method_for("BottomUp", boot, nonnegative=True) == "bootstrap"
+
+
+def _mixed_board(evaluated: dict[str, Any]) -> pd.DataFrame:
+    """Force champions from both backends: LightGBM (lags) on half the nodes, Naive elsewhere."""
+    board = evaluated["board"].copy()
+    ids = sorted(board["unique_id"].unique())
+    board["rank"] = board["rank"] + 1
+    board.loc[(board["model"] == "lgbm_global") & board["unique_id"].isin(ids[::2]), "rank"] = 1
+    board.loc[(board["model"] == "naive") & board["unique_id"].isin(ids[1::2]), "rank"] = 1
+    return board
+
+
+@pytest.mark.parametrize("intervals", ["normality", "bootstrap"])
+def test_champions_from_different_backends(evaluated: dict[str, Any], intervals: str) -> None:
+    """mlforecast (no fitted values for the first lags) + statsforecast (Naive: none for the
+    first period) champions: the in-sample frame is balanced and every method still runs."""
+    e = evaluated
+    fc_, fit = champion_frames(e["backtest"], e["fitted"], _mixed_board(e))
+    assert set(fc_["model"]) == {"lgbm_global", "naive"}
+    cutoff = fc_["cutoff"].min()
+    window, wfit = fc_[fc_["cutoff"] == cutoff], fit[fit["cutoff"] == cutoff]
+    assert wfit.groupby("model")["ds"].min().nunique() == 2  # unbalanced as produced
+
+    balanced = balanced_insample(wfit, e["S"]["unique_id"].tolist())
+    assert balanced is not None
+    per_node = balanced.groupby("unique_id")["ds"].agg(["min", "max", "count"])
+    assert per_node.nunique().eq(1).all()  # same timestamps for every node
+    assert np.isfinite(balanced[["y", "champion"]].to_numpy()).all()
+    assert len(per_node) == len(e["S"])
+
+    params = {
+        **e["params"],
+        "hierarchy": {**e["params"]["hierarchy"], "intervals_method": intervals},
+    }
+    run = RunConfig.from_params(params)
+    rec, fails = reconcile_champions(
+        window, wfit, e["S"], tags_dict(e["tags"]), run.hierarchy, run.output, ALL_METHODS
+    )
+    assert fails == []
+    for _method, frame in rec.groupby("reconciliation_method"):
+        assert coherence_error(frame, e["S"]) < 1e-6
+        assert frame[["yhat", "lo_80", "hi_95"]].notna().all().all()
+
+
+def test_balanced_insample_none_when_nothing_shared() -> None:
+    fitted = pd.DataFrame(
+        {
+            "unique_id": ["a", "b"],
+            "ds": pd.to_datetime(["2024-01-01", "2024-01-02"]),
+            "y": [1.0, 2.0],
+            "yhat": [1.0, 2.0],
+        }
+    )
+    assert balanced_insample(fitted, ["a", "b"]) is None
+
+
+def test_methods_are_compared_on_the_same_windows(evaluated: dict[str, Any]) -> None:
+    """A method that failed in one window is excluded from selection; a skipped window is
+    dropped for `none` too."""
+    e = evaluated
+    metrics = e["rec_metrics"]
+    first = metrics["cutoff"].min()
+    # MinTraceOLS "failed" in the first window: it is excluded, the others keep both windows
+    failed = metrics[
+        ~((metrics["reconciliation_method"] == "MinTraceOLS") & (metrics["cutoff"] == first))
+    ]
+    comparable, excluded = ev.comparable_windows(failed)
+    assert excluded == ["MinTraceOLS"]
+    assert set(comparable["cutoff"]) == set(metrics["cutoff"])
+    board = ev.build_reconciliation_leaderboard(failed, e["params"])
+    assert "MinTraceOLS" not in set(board["reconciliation_method"])
+
+    # the first window was skipped for every method (missing node): `none` drops it too
+    skipped = metrics[(metrics["reconciliation_method"] == "none") | (metrics["cutoff"] != first)]
+    comparable, excluded = ev.comparable_windows(skipped)
+    assert excluded == [] and first not in set(comparable["cutoff"])
+    board = ev.build_reconciliation_leaderboard(skipped, e["params"])
+    none_all = board[(board["hier_level"] == "all") & (board["reconciliation_method"] == "none")]
+    m = metrics[(metrics["reconciliation_method"] == "none") & (metrics["cutoff"] != first)]["mase"]
+    assert none_all["mase"].item() == pytest.approx(m[np.isfinite(m)].mean())
+
+    # nothing reconciled at all: empty board, forecasts stay unreconciled
+    only_none = metrics[metrics["reconciliation_method"] == "none"]
+    assert selected_method(ev.build_reconciliation_leaderboard(only_none, e["params"])) == "none"
+
+
+def test_rank_one_is_not_unique_but_is_champion_is(evaluated: dict[str, Any]) -> None:
+    """Contract 2.0: reconciled rows share rank 1 with the base champion; `is_champion` is the
+    selector (one row per series and timestamp)."""
+    e = evaluated
+    board = e["rec_board"].copy()
+    board["is_selected"] = (board["hier_level"] == "all") & (
+        board["reconciliation_method"] == "BottomUp"
+    )
+    rec = fc.reconcile_forecasts(
+        e["raw"], e["raw_fitted"], e["board"], board, e["S"], e["tags"], e["params"]
+    )
+    out = fc.assemble_forecasts(e["raw"], rec, e["board"], e["history"], e["params"])
+    assert (out["contract_version"] == "2.0").all()
+    assert out[out["rank"] == 1].groupby(["unique_id", "ds"]).size().eq(2).all()
+    assert out[out["is_champion"]].groupby(["unique_id", "ds"]).size().eq(1).all()
+    assert rank_available(e["raw"][["unique_id", "model"]], e["board"])["rank"].min() == 1

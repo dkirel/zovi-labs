@@ -1,8 +1,11 @@
 # Hierarchy: aggregation (hierarchicalforecast.aggregate), base forecasts for every node at every
 # level, reconciliation of the per-node champions, and reconciliation backtests.
 # With enabled: false the pipeline forecasts the flat bottom-level series only.
+# Off by default (hierarchical runs cost ~25% more and need hierarchy columns in series_meta);
+# the make targets turn it on (HIERARCHY=false to opt out), or pass
+# `kedro run --params "hierarchy.enabled=true"`.
 hierarchy:
-  enabled: true
+  enabled: false
   levels:                       # top to bottom; the last level is the bottom (one node per series)
     - [total]                   # `total` is a constant column added automatically
     - [state_id]

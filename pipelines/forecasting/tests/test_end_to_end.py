@@ -174,3 +174,16 @@ def test_dataset_without_features_is_univariate(project: tuple[Path, dict[str, A
 def test_invalid_parameters_fail_before_any_node(project: tuple[Path, dict[str, Any]]) -> None:
     with pytest.raises(ValueError, match="unknown frequency"):
         _resolved_paths(project[0], {"frequency": "hourly"})
+
+
+def test_hierarchy_flag_from_runtime_params(project: tuple[Path, dict[str, Any]]) -> None:
+    """`--params hierarchy.enabled=true` (what the make targets pass) merges into the hierarchy
+    config instead of replacing it."""
+    bootstrap_project(project[0])
+    runtime = {"hierarchy": {"enabled": True}}
+    with KedroSession.create(project_path=project[0], runtime_params=runtime) as session:
+        assert isinstance(session, KedroSession)
+        params = session.load_context().params
+    run = RunConfig.from_params(params)
+    assert run.hierarchy.enabled
+    assert run.hierarchy.level_names[0] == "total" and len(run.hierarchy.levels) == 5

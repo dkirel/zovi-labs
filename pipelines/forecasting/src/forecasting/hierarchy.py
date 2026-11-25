@@ -35,7 +35,7 @@ def _check_meta(meta: pd.DataFrame, hierarchy: HierarchyConfig) -> pd.DataFrame:
         raise ValueError(
             f"series metadata has no hierarchy column(s) {missing}; levels use {cols}. "
             "Check parameters_hierarchy.yml (per-dataset `datasets.<name>.levels`) and the "
-            "dataset's series_meta."
+            "dataset's series_meta, or run without the hierarchy (hierarchy.enabled=false)."
         )
     out = meta[[ID, *cols]].astype(str).drop_duplicates(ID)
     expected = out[cols].agg("/".join, axis=1)
