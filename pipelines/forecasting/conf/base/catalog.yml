@@ -80,6 +80,10 @@ backtest_failures:
   <<: *parquet
   filepath: data/07_model_output/${_run}/backtest_failures.parquet
 
+backtest_fitted:  # in-sample fitted values per window (hierarchy only; residuals for MinTrace)
+  <<: *parquet
+  filepath: data/07_model_output/${_run}/backtest_fitted.parquet
+
 metrics_by_window:
   <<: *parquet
   filepath: data/07_model_output/${_run}/metrics_by_window.parquet
@@ -91,6 +95,25 @@ leaderboard:
     <<: *parquet
     filepath: data/07_model_output/${_run}/leaderboard.parquet
 
+reconciled_backtests:  # champion backtests per node, reconciled with every method (+ none)
+  <<: *parquet
+  filepath: data/07_model_output/${_run}/reconciled_backtests.parquet
+
+reconciliation_failures:
+  <<: *parquet
+  filepath: data/07_model_output/${_run}/reconciliation_failures.parquet
+
+reconciliation_metrics:
+  <<: *parquet
+  filepath: data/07_model_output/${_run}/reconciliation_metrics.parquet
+
+reconciliation_leaderboard:  # per hierarchy level (and `all`) x reconciliation method
+  <<: *artifact
+  artifact_path: reports
+  dataset:
+    <<: *parquet
+    filepath: data/07_model_output/${_run}/reconciliation_leaderboard.parquet
+
 # ---------------------------------------------------------------- forecasting
 raw_forecasts:
   <<: *parquet
@@ -99,6 +122,14 @@ raw_forecasts:
 forecast_failures:
   <<: *parquet
   filepath: data/07_model_output/${_run}/forecast_failures.parquet
+
+forecast_fitted:
+  <<: *parquet
+  filepath: data/07_model_output/${_run}/forecast_fitted.parquet
+
+reconciled_forecasts:
+  <<: *parquet
+  filepath: data/07_model_output/${_run}/reconciled_forecasts.parquet
 
 forecasts:  # the forecast contract (README > Forecast output contract)
   <<: *artifact
@@ -114,6 +145,13 @@ summary:
   dataset:
     <<: *parquet
     filepath: data/08_reporting/${_run}/summary.parquet
+
+reconciliation_summary:  # per level: best method and its gain over unreconciled
+  <<: *artifact
+  artifact_path: reports
+  dataset:
+    <<: *parquet
+    filepath: data/08_reporting/${_run}/reconciliation_summary.parquet
 
 run_failures:
   <<: *artifact

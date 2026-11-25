@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from forecasting.config import RunConfig
+from forecasting.config import RunConfig, loader_params
 from forecasting.datasets.base import get_source
 from forecasting.datasets.m5 import M5Config, prepare_m5
 from forecasting.datasets.synthetic import HIERARCHY_COLUMNS
@@ -52,7 +52,7 @@ def test_synthetic_leading_zeros_intermittency_and_gaps(synthetic_fn: Any) -> No
 # ----------------------------------------------------------------------------- sources
 def test_get_source_synthetic_and_unknown(params: dict[str, Any], tmp_path: Path) -> None:
     run = RunConfig.from_params(params)
-    data = get_source("synthetic")(params["datasets"]["synthetic"], run, tmp_path)
+    data = get_source("synthetic")(loader_params(params, run), run, tmp_path)
     assert not data.target.empty
     with pytest.raises(ValueError, match="unknown dataset"):
         get_source("nope")
@@ -189,3 +189,65 @@ def test_load_m5_downloads_from_configured_url_once(
     load_m5(cfg, tmp_path, horizon=7)  # cache present: no second download
 
     assert downloads == [(str(tmp_path / "m5" / "datasets"), "https://mirror.example/m5.zip")]
+
+
+# ----------------------------------------------------------------------------- tourism (offline)
+def _fake_tourism() -> tuple[pd.DataFrame, list[str]]:
+    bottom = ["AAAHol", "AAABus", "ABAHol", "BAAVis"]
+    months = pd.date_range("1998-01-01", periods=6, freq="MS").strftime("%Y-%m-%d")
+    wide = pd.DataFrame({c: np.arange(6.0) + i for i, c in enumerate(bottom)}, index=months)
+    wide["TotalAll"] = wide[bottom].sum(axis=1)  # archive aggregates are ignored
+    return wide, bottom
+
+
+def test_prepare_tourism_ids_and_meta() -> None:
+    from forecasting.datasets.tourism import TourismConfig, prepare_tourism
+
+    wide, bottom = _fake_tourism()
+    data = prepare_tourism(wide, bottom, TourismConfig())
+    assert sorted(data.series_meta["unique_id"]) == [
+        "A/AA/AAA/Bus",
+        "A/AA/AAA/Hol",
+        "A/AB/ABA/Hol",
+        "B/BA/BAA/Vis",
+    ]
+    row = data.series_meta.set_index("unique_id").loc["A/AB/ABA/Hol"]
+    assert (row["state"], row["zone"], row["region"], row["purpose"]) == ("A", "AB", "ABA", "Hol")
+    assert len(data.target) == 4 * 6 and data.target["y"].dtype == float
+    assert list(data.features.columns) == ["unique_id", "ds"]  # no features
+    late = prepare_tourism(wide, bottom, TourismConfig(start_date="1998-03-01"))
+    assert late.target["ds"].min() == pd.Timestamp("1998-03-01")
+    with pytest.raises(ValueError, match="missing bottom series"):
+        prepare_tourism(wide, [*bottom, "ZZZHol"], TourismConfig())
+
+
+def test_tourism_source_downloads_once(
+    params: dict[str, Any], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import datasetsforecast.utils as dsf_utils
+
+    wide, bottom = _fake_tourism()
+    downloads: list[str] = []
+
+    def fake_download(directory: str, source_url: str, decompress: bool) -> None:
+        downloads.append(source_url)
+        folder = Path(directory) / "TourismLarge"
+        folder.mkdir(parents=True)
+        pd.DataFrame(np.eye(4), index=bottom, columns=bottom).to_csv(folder / "agg_mat.csv")
+        wide.to_csv(folder / "data.csv")
+
+    monkeypatch.setattr(dsf_utils, "download_file", fake_download)
+    tour = {**params, "dataset": "tourism", "frequency": "monthly"}
+    run = RunConfig.from_params(tour)
+    source = get_source("tourism")
+    source(loader_params(tour, run), run, tmp_path)
+    data = source(loader_params(tour, run), run, tmp_path)  # cached: no second download
+    assert downloads == ["https://nixtla-public.s3.amazonaws.com/hierarchical-data/datasets.zip"]
+    assert data.series_meta.shape[0] == 4
+
+
+def test_m5_holdout_zero_disables_it() -> None:
+    y_df, x_df, s_df = _fake_m5()
+    data = prepare_m5(y_df, x_df, s_df, M5Config(stores=["CA_1"], n_items=1, holdout_periods=0), 30)
+    assert data.target["ds"].max() == pd.Timestamp("2016-02-09")
+    assert M5Config(holdout_periods=0).resolve_holdout(30) == 0

@@ -1,10 +1,35 @@
+# Hierarchy: aggregation (hierarchicalforecast.aggregate), base forecasts for every node at every
+# level, reconciliation of the per-node champions, and reconciliation backtests.
+# With enabled: false the pipeline forecasts the flat bottom-level series only.
 hierarchy:
-  enabled: false                # true once hierarchy support lands (PR 2)
-  levels:                       # top to bottom
-    - [total]
+  enabled: true
+  levels:                       # top to bottom; the last level is the bottom (one node per series)
+    - [total]                   # `total` is a constant column added automatically
     - [state_id]
     - [state_id, store_id]
     - [state_id, store_id, dept_id]
     - [state_id, store_id, dept_id, item_id]
+  # BottomUp | TopDown (forecast proportions) | MinTraceOLS | MinTraceWLS (structural scaling) |
+  # MinTraceShrink. "none" (unreconciled base forecasts) is always compared as well.
   reconciliation: [BottomUp, TopDown, MinTraceOLS, MinTraceShrink]
-  selection_level: all          # or a specific level name, e.g. total
+  selection_level: all          # pick the method by the mean primary metric over all nodes, or name
+                                # one level, e.g. total or state_id/store_id
+  # Probabilistic reconciliation of quantiles/intervals: normality | bootstrap | permbu.
+  # Methods that don't support it (TopDown with forecast proportions) fall back to bootstrap.
+  # With output.clip_negative, MinTrace is solved non-negatively (coherent, no clipping), which
+  # hierarchicalforecast supports with normality intervals only.
+  intervals_method: normality
+  seed: 0                       # for bootstrap / permbu
+
+  # Per-dataset overrides of any key above (merged on top for that dataset).
+  datasets:
+    tourism:                    # Tourism Large: grouped (geography x purpose of travel)
+      levels:
+        - [total]
+        - [state]
+        - [state, zone]
+        - [state, zone, region]
+        - [purpose]
+        - [state, purpose]
+        - [state, zone, purpose]
+        - [state, zone, region, purpose]

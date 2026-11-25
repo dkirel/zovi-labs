@@ -13,12 +13,13 @@ from forecasting.columns import (
     HIER_LEVEL,
     ID,
     MODEL,
+    RECONCILIATION_METHOD,
     YHAT,
     value_columns,
 )
 from forecasting.config import OutputConfig
 
-CONTRACT_KEY_COLUMNS = [ID, DS, HIER_LEVEL, MODEL, "reconciliation_method", "is_champion", "rank"]
+CONTRACT_KEY_COLUMNS = [ID, DS, HIER_LEVEL, MODEL, RECONCILIATION_METHOD, "is_champion", "rank"]
 CONTRACT_TRAILING_COLUMNS = ["forecast_origin", "frequency", "dataset", "contract_version"]
 
 
@@ -86,7 +87,7 @@ def contract_schema(output: OutputConfig) -> pa.DataFrameSchema:
         DS: pa.Column("datetime64[ns]"),
         HIER_LEVEL: pa.Column(str),
         MODEL: pa.Column(str),
-        "reconciliation_method": pa.Column(str),
+        RECONCILIATION_METHOD: pa.Column(str),
         "is_champion": pa.Column(bool),
         "rank": pa.Column("int64", checks=pa.Check.ge(1)),
         YHAT: pa.Column(float),
@@ -105,5 +106,9 @@ def contract_schema(output: OutputConfig) -> pa.DataFrameSchema:
         columns,
         strict=True,
         ordered=True,
-        unique=[ID, DS, HIER_LEVEL, MODEL, "reconciliation_method"],
+        unique=[ID, DS, HIER_LEVEL, MODEL, RECONCILIATION_METHOD],
+        checks=pa.Check(
+            lambda df: df.groupby([ID, DS])["is_champion"].sum().eq(1).all(),
+            error="exactly one is_champion row per unique_id and ds",
+        ),
     )

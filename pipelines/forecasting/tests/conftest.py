@@ -85,8 +85,22 @@ def load_base_params() -> dict[str, Any]:
     return params
 
 
-def make_params(**overrides: Any) -> dict[str, Any]:
-    """Base config shrunk for fast tests; keyword overrides replace top-level keys."""
+#: Small two-state hierarchy: 4 bottom series + total + 2 states + 2 stores + 2 depts = 11 nodes.
+HIER_SYNTHETIC: dict[str, Any] = {
+    **SMALL_SYNTHETIC,
+    "n_states": 2,
+    "stores_per_state": 1,
+    "n_depts": 1,
+    "items_per_dept": 2,
+}
+
+
+def make_params(*, hierarchical: bool = False, **overrides: Any) -> dict[str, Any]:
+    """Base config shrunk for fast tests; keyword overrides replace top-level keys.
+
+    Unit tests run flat by default (``hierarchical=True`` enables the configured hierarchy on a
+    small two-state synthetic dataset); the end-to-end tests also cover the shipped config.
+    """
     params = copy.deepcopy(load_base_params())
     params["compute"] = {"n_jobs": 1}
     params["models"] = copy.deepcopy(FAST_MODELS)
@@ -96,7 +110,19 @@ def make_params(**overrides: Any) -> dict[str, Any]:
         "season_length": 7,
         "backtest": {"n_windows": 2, "step_size": 7},
     }
-    params["datasets"]["synthetic"] = {**params["datasets"]["synthetic"], **SMALL_SYNTHETIC}
+    params["frequencies"]["monthly"] = {
+        "freq": "MS",
+        "horizon": 3,
+        "season_length": 12,
+        "backtest": {"n_windows": 2, "step_size": 3},
+    }  # min history 3 + 3 + 24 = 30 months
+    synthetic = HIER_SYNTHETIC if hierarchical else SMALL_SYNTHETIC
+    params["datasets"]["synthetic"] = {
+        **params["datasets"]["synthetic"],
+        **synthetic,
+        "frequency_overrides": {"monthly": {"n_periods": 1000}},
+    }
+    params["hierarchy"]["enabled"] = hierarchical
     params["reporting"]["plot_sample_size"] = 2
     params.update(overrides)
     return params
@@ -170,7 +196,41 @@ def _block_network(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     yield
 
 
+# ----------------------------------------------------------------------------- hierarchy
+def hierarchical_source(**cfg: Any) -> SourceData:
+    return generate_synthetic({**HIER_SYNTHETIC, **cfg}, freq="D", season_length=7, horizon=7)
+
+
 @pytest.fixture
+def hier_params() -> dict[str, Any]:
+    return make_params(hierarchical=True)
+
+
+@pytest.fixture
+def hier_source() -> SourceData:
+    return hierarchical_source()
+
+
+@pytest.fixture
+def hier_data(hier_source: SourceData, hier_params: dict[str, Any]) -> dict[str, Any]:
+    """Every node of the small hierarchy, built by the ingestion nodes."""
+    from forecasting.pipelines.data_ingestion import nodes as ingest
+
+    bottom = hier_source.target.merge(hier_source.features, on=["unique_id", "ds"], how="left")
+    history, tags, s_matrix = ingest.build_hierarchy(bottom, hier_source.series_meta, hier_params)
+    future = ingest.build_future_features(
+        history, hier_source.features, hier_source.series_meta, hier_params
+    )
+    return {"history": history, "tags": tags, "S": s_matrix, "future": future}
+
+
+@pytest.fixture(scope="session")
+def hierarchical_source_fn() -> Any:
+    """Factory: ``hierarchical_source_fn(**cfg)`` -> small two-state hierarchical source."""
+    return hierarchical_source
+
+
+@pytest.fixture(scope="session")
 def make_params_fn() -> Any:
     """Factory: ``make_params_fn(**overrides)`` -> fast test parameters."""
     return make_params

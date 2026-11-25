@@ -63,6 +63,9 @@ def _quiet_arima_init() -> Iterator[None]:
     - statsforecast's "possible convergence problem" ``UserWarning`` from the optimiser, raised
       for some candidate orders during the AutoARIMA search, which then picks another order.
 
+    - statsforecast's "Computing fitted values for CrostonOptimized is very expensive", once per
+      series when in-sample values are requested (hierarchical runs need them for MinTrace).
+
     On 100 M5 series they produced ~2,000 and ~10,000 warnings per run (each expanded to
     several log lines by Kedro). Real failures still raise and are recorded in ``failures``.
     The filters are set before the library forks its workers, so they apply there too.
@@ -74,6 +77,9 @@ def _quiet_arima_init() -> Iterator[None]:
             message="possible convergence problem",
             category=UserWarning,
             module=r"statsforecast\.arima",
+        )
+        warnings.filterwarnings(
+            "ignore", message="Computing fitted values for", category=UserWarning
         )
         yield
 

@@ -1,4 +1,5 @@
-"""M5 daily subset via ``datasetsforecast`` (no Kaggle account needed).
+"""M5 daily subset via ``datasetsforecast`` (no Kaggle account needed); rolled up to monthly by
+the ingestion pipeline when ``frequency=monthly``.
 
 ``prepare_m5`` is pure (tested offline with fake frames). ``load_m5`` downloads once into
 ``data/01_raw/m5`` and reuses the cache afterwards.
@@ -33,7 +34,8 @@ class M5Config(BaseModel):
         default="auto",
         description=(
             "days cut from the end of the target so real future features cover the horizon; "
-            "'auto' = the horizon. Must be at least the horizon."
+            "'auto' = the horizon. 0 disables it (univariate runs); otherwise it must be at "
+            "least the horizon."
         ),
     )
 
@@ -46,11 +48,11 @@ class M5Config(BaseModel):
         """
         if self.holdout_periods == "auto":
             return horizon
-        if self.holdout_periods < horizon:
+        if 0 < self.holdout_periods < horizon:
             raise ValueError(
                 f"m5.holdout_periods={self.holdout_periods} is shorter than the horizon "
                 f"({horizon}); future features would not cover the horizon. Use 'auto' or a "
-                f"value >= {horizon}."
+                f"value >= {horizon} (or 0 to disable the holdout for univariate runs)."
             )
         return self.holdout_periods
 

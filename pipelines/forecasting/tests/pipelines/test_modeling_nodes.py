@@ -20,7 +20,8 @@ def node_params(request: pytest.FixtureRequest, make_params_fn: Any) -> dict[str
 
 @pytest.fixture
 def evaluated(node_params: dict[str, Any], history: pd.DataFrame) -> dict[str, pd.DataFrame]:
-    backtest, failures = ev.run_backtests(history, node_params)
+    backtest, failures, fitted = ev.run_backtests(history, node_params)
+    assert fitted.empty  # in-sample values are only kept for hierarchical runs
     metrics = ev.compute_metrics(backtest, history, node_params)
     board = ev.build_leaderboard(metrics, node_params)
     return {"backtest": backtest, "failures": failures, "metrics": metrics, "board": board}
@@ -60,9 +61,13 @@ def test_forecast_contract(
     evaluated: dict[str, pd.DataFrame],
 ) -> None:
     run = RunConfig.from_params(node_params)
-    raw, failures = fc.fit_and_forecast(history, future_features, node_params)
-    assert failures.empty
-    out = fc.assemble_forecasts(raw, evaluated["board"], history, node_params)
+    raw, failures, fitted = fc.fit_and_forecast(history, future_features, node_params)
+    assert failures.empty and fitted.empty
+    none = fc.reconcile_forecasts(
+        raw, fitted, evaluated["board"], pd.DataFrame(), pd.DataFrame(), pd.DataFrame(), node_params
+    )
+    assert none.empty  # flat run: nothing to reconcile
+    out = fc.assemble_forecasts(raw, none, evaluated["board"], history, node_params)
     contract_schema(run.output).validate(out)
     assert (out.groupby("unique_id")["is_champion"].sum() == 7).all()  # one model × 7 steps
     assert (out["reconciliation_method"] == "none").all()
@@ -82,12 +87,12 @@ def test_assemble_promotes_next_model_when_champion_missing(
     history: pd.DataFrame,
     future_features: pd.DataFrame,
 ) -> None:
-    raw, _ = fc.fit_and_forecast(history, future_features, params)
+    raw, _, _ = fc.fit_and_forecast(history, future_features, params)
     uid = history["unique_id"].iloc[0]
     board = pd.DataFrame(
         {"unique_id": uid, "model": ["ghost", "naive", "seasonal_naive"], "rank": [1, 2, 3]}
     )
-    out = fc.assemble_forecasts(raw, board, history, params)
+    out = fc.assemble_forecasts(raw, raw.iloc[0:0], board, history, params)
     series = out[out["unique_id"] == uid]
     assert series.loc[series["is_champion"], "model"].unique().tolist() == ["naive"]
     ranks = series.drop_duplicates("model").set_index("model")["rank"]
@@ -114,12 +119,14 @@ def test_reporting_nodes(
                 "seasonal_naive_mase", "mase_gain_vs_seasonal_naive"]:  # fmt: skip
         assert col in summary.columns
 
-    metrics = rp.headline_metrics(summary, evaluated["board"], node_params)
+    rec_summary = rp.build_reconciliation_summary(pd.DataFrame(), node_params)
+    assert rec_summary.empty
+    metrics = rp.headline_metrics(summary, evaluated["board"], rec_summary, node_params)
     assert metrics["n_series"] == {"value": float(len(summary)), "step": 0}
     assert "champion_mean_mase" in metrics
 
-    raw, _ = fc.fit_and_forecast(history, future_features, node_params)
-    forecasts = fc.assemble_forecasts(raw, evaluated["board"], history, node_params)
+    raw, _, _ = fc.fit_and_forecast(history, future_features, node_params)
+    forecasts = fc.assemble_forecasts(raw, raw.iloc[0:0], evaluated["board"], history, node_params)
     figs = rp.plot_forecasts(history, forecasts, node_params)
     assert len(figs) == 2 and all(isinstance(f, Figure) for f in figs.values())
 

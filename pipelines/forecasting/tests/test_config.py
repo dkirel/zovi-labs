@@ -1,9 +1,10 @@
+from pathlib import Path
 from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
-from forecasting.config import IntervalConfig, RunConfig
+from forecasting.config import IntervalConfig, RunConfig, loader_params
 
 
 def test_from_params_resolves_active_frequency_and_features(params: dict[str, Any]) -> None:
@@ -14,6 +15,18 @@ def test_from_params_resolves_active_frequency_and_features(params: dict[str, An
     assert run.features[0].agg == "sum"
     assert run.has_features
     assert run.features_tag == "features"
+
+
+def test_shipped_config_enables_the_hierarchy() -> None:
+    import yaml
+
+    conf = Path(__file__).resolve().parents[1] / "conf" / "base"
+    params: dict[str, Any] = {}
+    for path in sorted(conf.glob("parameters*.yml")):
+        params.update(yaml.safe_load(path.read_text()) or {})
+    run = RunConfig.from_params(params)
+    assert run.hierarchy.enabled and run.hierarchy.selection_level == "all"
+    assert run.hierarchy.reconciliation == ["BottomUp", "TopDown", "MinTraceOLS", "MinTraceShrink"]
 
 
 def test_min_history_formula(params: dict[str, Any]) -> None:
@@ -119,3 +132,69 @@ def test_use_exog_defaults_to_true(make_params_fn: Any) -> None:
     params["models"][0]["use_exog"] = False
     models = RunConfig.from_params(params).models
     assert models[0].use_exog is False and models[1].use_exog is True
+
+
+# ----------------------------------------------------------------------------- hierarchy / sources
+def test_hierarchy_levels_per_dataset(make_params_fn: Any) -> None:
+    m5 = RunConfig.from_params(make_params_fn(dataset="m5", hierarchical=True))
+    assert m5.hierarchy.level_names[-1] == "state_id/store_id/dept_id/item_id"
+    assert m5.hierarchy.constant_columns == ["total"]
+    tourism = RunConfig.from_params(
+        make_params_fn(dataset="tourism", frequency="monthly", hierarchical=True)
+    )
+    assert tourism.hierarchy.bottom_columns == ["state", "zone", "region", "purpose"]
+    assert "purpose" in tourism.hierarchy.level_names
+    assert tourism.hierarchy.reconciliation == m5.hierarchy.reconciliation  # shared keys kept
+
+
+def test_hierarchy_validation(make_params_fn: Any) -> None:
+    params = make_params_fn(hierarchical=True)
+    params["hierarchy"]["selection_level"] = "region"
+    with pytest.raises(ValidationError, match="selection_level"):
+        RunConfig.from_params(params)
+    params = make_params_fn(hierarchical=True)
+    params["hierarchy"]["reconciliation"] = ["BottomUp", "ERM"]
+    with pytest.raises(ValidationError, match="unknown reconciliation methods"):
+        RunConfig.from_params(params)
+    params = make_params_fn(hierarchical=True)
+    params["hierarchy"]["levels"] = [["total"], ["total"]]
+    with pytest.raises(ValidationError, match="duplicate hierarchy levels"):
+        RunConfig.from_params(params)
+    params = make_params_fn(hierarchical=True)
+    params["hierarchy"]["levels"] = []
+    with pytest.raises(ValidationError, match="no hierarchy levels"):
+        RunConfig.from_params(params)
+    params = make_params_fn()  # disabled: levels/selection are not checked
+    params["hierarchy"]["selection_level"] = "anything"
+    assert not RunConfig.from_params(params).hierarchy.enabled
+
+
+def test_source_frequency_auto_and_explicit(make_params_fn: Any) -> None:
+    assert (
+        RunConfig.from_params(make_params_fn(frequency="monthly")).source_frequency.name == "daily"
+    )
+    tourism = RunConfig.from_params(make_params_fn(dataset="tourism", frequency="monthly"))
+    assert tourism.source_frequency.name == "monthly"
+    explicit = RunConfig.from_params(
+        make_params_fn(frequency="monthly", source_frequency="monthly")
+    )
+    assert explicit.source_frequency.name == "monthly"
+    no_entry = make_params_fn(dataset="favorita")
+    assert RunConfig.from_params(no_entry).source_frequency.name == "daily"  # falls back to run
+
+
+def test_source_future_periods_cover_the_run_horizon(make_params_fn: Any) -> None:
+    daily = RunConfig.from_params(make_params_fn())
+    assert daily.source_future_periods == daily.frequency.horizon
+    monthly = RunConfig.from_params(make_params_fn(frequency="monthly"))  # horizon 3 months
+    assert 4 * 28 <= monthly.source_future_periods <= 4 * 31  # horizon + 1 months of days
+
+
+def test_loader_params_apply_frequency_overrides(make_params_fn: Any) -> None:
+    params = make_params_fn(frequency="monthly")
+    run = RunConfig.from_params(params)
+    loader = loader_params(params, run)
+    assert loader["n_periods"] == 1000
+    assert "source_frequency" not in loader and "frequency_overrides" not in loader
+    daily = make_params_fn()
+    assert loader_params(daily, RunConfig.from_params(daily))["n_periods"] == 120

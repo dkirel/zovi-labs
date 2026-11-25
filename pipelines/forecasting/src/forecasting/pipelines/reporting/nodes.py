@@ -10,8 +10,8 @@ import pandas as pd
 from matplotlib.figure import Figure
 
 from forecasting import plotting
-from forecasting.columns import HIER_LEVEL, ID, MODEL
-from forecasting.config import RunConfig
+from forecasting.columns import HIER_LEVEL, ID, MODEL, RECONCILIATION_METHOD
+from forecasting.config import ALL_LEVELS, NO_RECONCILIATION, RunConfig
 
 logger = logging.getLogger(__name__)
 
@@ -62,8 +62,61 @@ def build_summary(
     return summary.sort_values(ID, ignore_index=True)
 
 
+RECONCILIATION_SUMMARY_COLUMNS = [
+    HIER_LEVEL,
+    "n_series",
+    "selection_metric",
+    "best_method",
+    "best_score",
+    "none_score",
+    "best_gain_vs_none",
+    "selected_method",
+    "selected_score",
+    "selected_gain_vs_none",
+]
+
+
+def build_reconciliation_summary(
+    reconciliation_leaderboard: pd.DataFrame, parameters: dict[str, Any]
+) -> pd.DataFrame:
+    """Per hierarchy level (and ``all``): the best reconciliation method and its gain over the
+    unreconciled forecasts, next to the method selected for the forecasts."""
+    run = RunConfig.from_params(parameters)
+    board = reconciliation_leaderboard
+    if board.empty:
+        return pd.DataFrame({c: pd.Series(dtype=object) for c in RECONCILIATION_SUMMARY_COLUMNS})
+    chosen = board.loc[board["is_selected"], RECONCILIATION_METHOD]
+    selected = str(chosen.iloc[0]) if len(chosen) else NO_RECONCILIATION
+    best = board.loc[board["is_best"]].set_index(HIER_LEVEL)
+    none = board.loc[board[RECONCILIATION_METHOD] == NO_RECONCILIATION].set_index(HIER_LEVEL)
+    sel = board.loc[board[RECONCILIATION_METHOD] == selected].set_index(HIER_LEVEL)
+    out = pd.DataFrame(
+        {
+            "n_series": best["n_series"],
+            "selection_metric": best["selection_metric"],
+            "best_method": best[RECONCILIATION_METHOD],
+            "best_score": best["selection_score"],
+            "none_score": none["selection_score"].reindex(best.index),
+            "best_gain_vs_none": best["gain_vs_none"],
+            "selected_method": selected,
+            "selected_score": sel["selection_score"].reindex(best.index),
+            "selected_gain_vs_none": sel["gain_vs_none"].reindex(best.index),
+        }
+    ).reset_index()
+    order = {name: i for i, name in enumerate([ALL_LEVELS, *run.hierarchy.level_names])}
+    out = out.sort_values(HIER_LEVEL, key=lambda s: s.map(order).fillna(len(order)))
+    return out[RECONCILIATION_SUMMARY_COLUMNS].reset_index(drop=True)
+
+
+def _num(value: Any) -> float:
+    return float(pd.to_numeric(value, errors="coerce"))
+
+
 def headline_metrics(
-    summary: pd.DataFrame, leaderboard: pd.DataFrame, parameters: dict[str, Any]
+    summary: pd.DataFrame,
+    leaderboard: pd.DataFrame,
+    reconciliation_summary: pd.DataFrame,
+    parameters: dict[str, Any],
 ) -> dict[str, dict[str, float]]:
     """A few run-level numbers for MLflow (format: kedro-mlflow MlflowMetricsHistoryDataset)."""
     run = RunConfig.from_params(parameters)
@@ -82,6 +135,19 @@ def headline_metrics(
     }
     for model, count in leaderboard.loc[leaderboard["is_champion"], MODEL].value_counts().items():
         metrics[f"champion_share_{model}"] = float(count) / max(len(summary), 1)
+    if not reconciliation_summary.empty:
+        rows = reconciliation_summary.set_index(HIER_LEVEL)
+        level = run.hierarchy.selection_level
+        if level in rows.index:
+            selected = rows.loc[level]
+            metrics["reconciliation_selected_gain_vs_none"] = _num(
+                selected["selected_gain_vs_none"]
+            )
+            metrics["reconciliation_selected_score"] = _num(selected["selected_score"])
+        for lv, gain in rows["best_gain_vs_none"].items():
+            metrics[f"reconciliation_best_gain_vs_none__{plotting.safe_name(str(lv))}"] = float(
+                gain
+            )
     return {k: {"value": v, "step": 0} for k, v in metrics.items() if np.isfinite(v)}
 
 
@@ -97,23 +163,41 @@ def combine_failures(
 def plot_forecasts(
     history: pd.DataFrame, forecasts: pd.DataFrame, parameters: dict[str, Any]
 ) -> dict[str, Figure]:
-    """History tail + champion forecast + interval bands for a configurable sample of series."""
+    """History tail + champion forecast + interval bands for a configurable sample of series.
+
+    With the hierarchy enabled the sample is drawn per level (``plot_sample_size`` nodes from
+    each level, seeded); the plotted forecast is the row marked ``is_champion`` (reconciled when
+    a method was selected).
+    """
     run = RunConfig.from_params(parameters)
     cfg = parameters.get("reporting") or {}
-    ids = sorted(forecasts[ID].unique())
-    explicit = [i for i in cfg.get("plot_series", []) if i in ids]
     rng = np.random.default_rng(int(cfg.get("plot_seed", 42)))
-    remaining = [i for i in ids if i not in explicit]
-    n = min(int(cfg.get("plot_sample_size", 6)), len(remaining))
-    sample = explicit + sorted(rng.choice(remaining, size=n, replace=False).tolist() if n else [])
+    size = int(cfg.get("plot_sample_size", 6))
+    ids_by_level = forecasts.groupby(HIER_LEVEL)[ID].unique()
+    all_ids = set(forecasts[ID])
+    explicit = [i for i in cfg.get("plot_series", []) if i in all_ids]
+    sample = list(explicit)
+    for _, level_ids in ids_by_level.sort_index().items():  # one draw per level
+        remaining = sorted(i for i in level_ids if i not in explicit)
+        n = min(size, len(remaining))
+        if n:
+            sample += sorted(rng.choice(remaining, size=n, replace=False).tolist())
     champ = forecasts[forecasts["is_champion"] & forecasts[ID].isin(sample)]
     hist = history[history[ID].isin(sample)]
+    levels = forecasts.drop_duplicates(ID).set_index(ID)[HIER_LEVEL]
     figures = {}
     for uid in sample:  # plotting a handful of sampled series
-        figures[f"{plotting.safe_name(uid)}.png"] = plotting.forecast_plot(
+        rows = champ[champ[ID] == uid]
+        method = rows[RECONCILIATION_METHOD].iloc[0] if len(rows) else NO_RECONCILIATION
+        level = str(levels.get(uid, ""))
+        suffix = f", {method}" if method != NO_RECONCILIATION else ""
+        name = plotting.safe_name(uid)
+        if run.hierarchy.enabled:
+            name = f"{plotting.safe_name(level)}__{name}"
+        figures[f"{name}.png"] = plotting.forecast_plot(
             hist[hist[ID] == uid],
-            champ[champ[ID] == uid],
-            title=f"{uid} ({run.dataset}, {run.frequency.name}, {run.features_tag})",
+            rows,
+            title=f"{uid} ({run.dataset}, {run.frequency.name}, {run.features_tag}{suffix})",
             history_tail=int(cfg.get("history_tail", 120)),
             band_levels=run.output.interval_levels,
         )

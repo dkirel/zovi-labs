@@ -100,10 +100,13 @@ def test_fill_gaps_attaches_and_fills_features(params: dict[str, Any]) -> None:
 
 
 # ----------------------------------------------------------------------------- frequency/window
-def test_resample_identity_and_not_supported(make_params_fn: Any, history: pd.DataFrame) -> None:
-    assert n.resample_to_frequency(history, make_params_fn()) is history
-    with pytest.raises(NotImplementedError, match="not supported yet"):
-        n.resample_to_frequency(history, make_params_fn(frequency="monthly"))
+def test_resample_identity_when_frequencies_match(
+    make_params_fn: Any, history: pd.DataFrame, source: Any
+) -> None:
+    out, feats, report = n.resample_to_frequency(history, source.features, make_params_fn())
+    assert out is history
+    assert list(feats.columns) == ["unique_id", "ds", "promo"]
+    assert (report["partial_periods_dropped"] == 0).all()
 
 
 def test_enforce_history_window_drops_short_series(params: dict[str, Any]) -> None:
@@ -146,20 +149,26 @@ def test_build_hierarchy_disabled_is_flat(
     assert s_matrix.empty
 
 
-def test_build_hierarchy_enabled_not_supported_yet(
-    make_params_fn: Any, history: pd.DataFrame, source: Any
-) -> None:
-    params = make_params_fn()
-    params["hierarchy"]["enabled"] = True
-    with pytest.raises(NotImplementedError):
-        n.build_hierarchy(history, source.series_meta, params)
+def test_build_hierarchy_enabled_builds_every_level(hier_data: dict[str, Any]) -> None:
+    history, tags = hier_data["history"], hier_data["tags"]
+    counts = tags.groupby("hier_level").size().to_dict()
+    assert counts == {
+        "total": 1,
+        "state_id": 2,
+        "state_id/store_id": 2,
+        "state_id/store_id/dept_id": 2,
+        "state_id/store_id/dept_id/item_id": 4,
+    }
+    assert set(history["unique_id"]) == set(tags["unique_id"])
+    assert list(history.columns) == ["unique_id", "ds", "y", "hier_level", "promo"]
+    assert hier_data["S"].shape == (11, 1 + 4)
 
 
 # ----------------------------------------------------------------------------- future features
 def test_build_future_features_complete(
     params: dict[str, Any], history: pd.DataFrame, source: Any
 ) -> None:
-    fut = n.build_future_features(history, source.features, params)
+    fut = n.build_future_features(history, source.features, source.series_meta, params)
     assert (fut.groupby("unique_id").size() == 7).all()
     assert (fut["ds"] > history["ds"].max()).all()
     assert list(fut.columns) == ["unique_id", "ds", "promo"]
@@ -170,13 +179,15 @@ def test_build_future_features_incomplete_fails_loudly(
 ) -> None:
     feats = source.features[source.features["ds"] < source.features["ds"].max()]
     with pytest.raises(ValueError, match="missing or incomplete"):
-        n.build_future_features(history, feats, params)
+        n.build_future_features(history, feats, source.series_meta, params)
 
 
 def test_build_future_features_skipped_when_univariate(
     params_univariate: dict[str, Any], history: pd.DataFrame, source: Any
 ) -> None:
-    fut = n.build_future_features(history, source.features[["unique_id", "ds"]], params_univariate)
+    fut = n.build_future_features(
+        history, source.features[["unique_id", "ds"]], source.series_meta, params_univariate
+    )
     assert fut.empty and list(fut.columns) == ["unique_id", "ds"]
 
 
@@ -187,6 +198,9 @@ def test_build_ingestion_report_merges_parts() -> None:
         {"unique_id": ["a"], "history_length": [40], "short_history": [False],
          "dropped_short_history": [False]}
     )  # fmt: skip
-    report = n.build_ingestion_report(trim, gaps, hist).set_index("unique_id")
+    resample = pd.DataFrame({"unique_id": ["a"], "partial_periods_dropped": [1]})
+    report = n.build_ingestion_report(trim, gaps, resample, hist).set_index("unique_id")
+    assert report.loc["a", "partial_periods_dropped"] == 1
+    assert report.loc["z", "partial_periods_dropped"] == 0
     assert report.loc["a", "used"] and not report.loc["z", "used"]
     assert report.loc["z", "all_zero_removed"]

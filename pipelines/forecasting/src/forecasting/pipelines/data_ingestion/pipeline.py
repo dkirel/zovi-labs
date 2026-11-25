@@ -26,8 +26,8 @@ def create_pipeline(**kwargs: object) -> Pipeline:
             ),
             node(
                 n.resample_to_frequency,
-                inputs=["gap_filled_history", "parameters"],
-                outputs="resampled_history",
+                inputs=["gap_filled_history", "validated_features", "parameters"],
+                outputs=["resampled_history", "resampled_features", "resample_report"],
                 name="resample_to_frequency",
             ),
             node(
@@ -44,13 +44,13 @@ def create_pipeline(**kwargs: object) -> Pipeline:
             ),
             node(
                 n.build_future_features,
-                inputs=["history", "validated_features", "parameters"],
+                inputs=["history", "resampled_features", "raw_series_meta", "parameters"],
                 outputs="future_features",
                 name="build_future_features",
             ),
             node(
                 n.build_ingestion_report,
-                inputs=["trim_report", "gap_report", "history_report"],
+                inputs=["trim_report", "gap_report", "resample_report", "history_report"],
                 outputs="ingestion_report",
                 name="build_ingestion_report",
             ),
