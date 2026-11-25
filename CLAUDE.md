@@ -6,7 +6,7 @@ applications that expose them, shared code, and deployment tooling.
 It is standalone: do not import from or reference any other repository.
 
 ## Layout
-- `pipelines/`  Kedro projects, one folder per pipeline (created with `kedro new`)
+- `pipelines/`  One Kedro project (package `ml_pipelines`) holding every ML pipeline family
 - `agents/`     LangGraph workflows, one folder per agent
 - `apps/`       User-facing apps (FastAPI services first, UIs later)
 - `shared/`     Common package `workflows_shared`: settings, logging, data access, model/LLM clients
@@ -15,6 +15,7 @@ It is standalone: do not import from or reference any other repository.
 
 ## Rules
 - Each project is its own installable package with its own `pyproject.toml` and dependencies.
+  `pipelines/` is a single project: all pipeline families share its dependencies.
 - Projects may import from `shared/` only. Never import one project from another.
 - Only move code into `shared/` once two or more projects need it.
 - Each project keeps its own Dockerfile next to its code, built from the repo root
@@ -38,9 +39,19 @@ It is standalone: do not import from or reference any other repository.
 - Use a checkpointer (SQLite locally, Postgres in deployed environments).
 - Tests must run without network or API keys.
 
-## Pipeline folder convention (pipelines/<name>/)
-- Standard Kedro layout. Config and catalog in `conf/`; local data in git-ignored `data/`.
-- Nodes are pure functions with unit tests. Parameters go in `conf/base/parameters.yml`, never hard-coded.
+## Pipeline convention (pipelines/)
+- `pipelines/` is one Kedro project. Each pipeline family (e.g. `forecasting`) is a subpackage
+  `src/ml_pipelines/<family>/` with its Kedro pipelines in `src/ml_pipelines/<family>/pipelines/<stage>/`
+  (`nodes.py`, `pipeline.py`), its config in `conf/base/<family>/` (`catalog.yml`, `parameters*.yml`),
+  its tests in `tests/<family>/` and a README next to its code.
+- Register a family in `src/ml_pipelines/pipeline_registry.py` (`FAMILIES`); it runs with
+  `kedro run -p <family>`, one stage with `kedro run -p <family>.<stage>`.
+- Families never import each other; code needed by two families goes in `src/ml_pipelines/common/`
+  (or `shared/` if non-pipeline projects need it too).
+- Parameter keys and catalog entries share one namespace across families: give a new family's
+  parameters a top-level key named after it and prefix its catalog entries and data paths.
+- Local data in git-ignored `pipelines/data/`.
+- Nodes are pure functions with unit tests. Parameters go in `conf/base/<family>/parameters*.yml`, never hard-coded.
 
 ## Workflow
 - Branches: `develop` is the main development branch (and the default branch);

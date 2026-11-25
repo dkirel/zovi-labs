@@ -1,0 +1,38 @@
+# kedro-mlflow configuration: one MLflow run per `kedro run`.
+# Local SQLite tracking by default (MLflow 3 no longer accepts a plain ./mlruns file store);
+# artifacts go to ./mlruns. Point at a server in conf/local/mlflow.yml, e.g.
+#   server: {mlflow_tracking_uri: http://localhost:5000}
+server:
+  mlflow_tracking_uri: sqlite:///mlflow.db
+  mlflow_registry_uri: null
+  credentials: null
+  request_header_provider:
+    type: null
+    pass_context: false
+    init_kwargs: {}
+
+tracking:
+  disable_tracking:
+    disable_autologging: true
+    pipelines: []
+  experiment:
+    # one experiment for the project; forecasting is the only family so far
+    name: forecasting
+    create_experiment_kwargs:
+      artifact_location: null
+      tags: null
+    restore_if_deleted: true
+  run:
+    id: null
+    name: null       # defaults to the pipeline name
+    nested: false    # true would re-push the run per node and leave it open in-process
+  params:
+    dict_params:
+      flatten: true  # log nested parameters as dotted keys (e.g. frequencies.daily.horizon)
+      recursive: true
+      sep: "."
+    long_params_strategy: truncate
+
+ui:
+  port: "5000"
+  host: "127.0.0.1"

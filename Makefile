@@ -1,13 +1,13 @@
 .PHONY: setup lint fmt test forecast-daily forecast-m5 forecast-monthly forecast-tourism
 
-FORECASTING := pipelines/forecasting
+PIPELINES := pipelines
 USE_FEATURES ?= true
 FREQUENCY ?= daily
 HIERARCHY ?= true
 SKIP_PREP ?= false
 # SKIP_PREP=true starts at ingestion and reuses data/01_raw/<dataset>/<frequency>/ from an earlier run
 # HIERARCHY=false forecasts the flat bottom-level series only (no aggregation/reconciliation)
-KEDRO_RUN := cd $(FORECASTING) && KEDRO_DISABLE_TELEMETRY=1 uv run kedro run \
+KEDRO_RUN := cd $(PIPELINES) && KEDRO_DISABLE_TELEMETRY=1 uv run kedro run --pipeline forecasting \
 	$(if $(filter true,$(SKIP_PREP)),--from-nodes validate_inputs,)
 RUN_FLAGS = hierarchy.enabled=$(HIERARCHY)
 

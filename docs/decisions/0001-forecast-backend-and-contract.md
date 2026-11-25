@@ -2,7 +2,7 @@
 
 ## Context
 
-The forecasting pipeline (`pipelines/forecasting`) has to compare models from several libraries
+The forecasting pipeline (`pipelines/src/ml_pipelines/forecasting`) has to compare models from several libraries
 (statsforecast, mlforecast today; others later) over 100+ series and their hierarchy aggregates.
 The future optimization pipeline will consume its forecasts, including quantiles. Without a
 boundary, metrics, selection, reconciliation and reporting would end up coupled to each library's
