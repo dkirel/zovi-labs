@@ -30,6 +30,12 @@ count.
 | 2026-11-25 | `dcd4611` | `ccr-4c` | `make forecast-tourism` | 304 Tourism Large → 555 nodes (grouped) | 4 | **4 min 47 s** | user 13m28s. First download included. Backtests 186 s, forecast 61 s, reconciliation backtests 18 s. TopDown skipped (grouped hierarchy). Selected none (MASE 0.850); MinTrace better on 7 of 8 levels by 1–3% but worse at the bottom |
 | 2026-11-25 | `dcd4611` | `ccr-4c` | `make forecast-m5 SKIP_PREP=true` | 100 M5 FOODS → 116 nodes (hierarchy) | 7 | **5 min 9 s** | user 14m24s (flat: 4 min 11 s). Backtests 223 s (with fitted values), forecast 57 s, reconciliation backtests 9 s. 0 failures. Selected none (MASE 0.741); MinTraceOLS +0.5–4.7% on aggregate levels |
 | 2026-11-25 | `dcd4611` | `ccr-4c` | `make forecast-m5 FREQUENCY=monthly USE_FEATURES=false` | M5 daily → monthly: 88 of 100 series (12 short of 60 months) → 104 nodes | 4 | **1 min 12 s** | user 2m16s. Includes loading the full daily history. Selected BottomUp: MASE 0.872 vs 0.879 (+10.4% at total) |
+| 2026-11-25 | `710283f` | `ccr-4c` | `make forecast-daily` | 24 synthetic → 39 nodes | 7 | **1 min 2 s** | After review fixes (like-for-like method comparison, balanced residuals, zero end padding). Same selection (MinTraceOLS 0.707 vs 0.711) |
+| 2026-11-25 | `710283f` | `ccr-4c` | `make forecast-monthly` | 39 nodes | 4 | **29 s** | MinTraceShrink 0.710 vs 0.755 (0.711 before balanced residuals) |
+| 2026-11-25 | `710283f` | `ccr-4c` | `make forecast-tourism SKIP_PREP=true` | 555 nodes | 4 | **3 min 56 s** | No download/prep. Same selection (none, 0.850) |
+| 2026-11-25 | `710283f` | `ccr-4c` | `make forecast-m5` | 116 nodes | 7 | **5 min 26 s** | user 15m22s, includes prep into the new `data/01_raw/m5/daily/`. Same selection (none, 0.741). 0 failures |
+| 2026-11-25 | `710283f` | `ccr-4c` | `make forecast-m5 FREQUENCY=monthly USE_FEATURES=false` | 104 nodes | 4 | **1 min 27 s** | Includes prep into `data/01_raw/m5/monthly/`. BottomUp 0.872 vs 0.879 |
+| 2026-11-25 | `710283f` | `ccr-4c` | `make forecast-m5 SKIP_PREP=true` (after the monthly run) | 116 nodes | 7 | **4 min 37 s** | Reuses the daily raw frames; before raw partitioning by frequency this failed after a monthly run |
 
 ### Per-node breakdown: `make forecast-m5` (features), `52dbb44`, `ccr-4c`
 
