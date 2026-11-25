@@ -25,6 +25,11 @@ count.
 | 2026-11-23 | `52dbb44` | `ccr-4c` | `make forecast-m5` | 100 M5 FOODS | 7 | **5 min 25 s** | user 14m39s. Reduced AutoARIMA search, conformal_windows 10. Includes the first M5 download (~20 s). 0 failures. Champion MASE 0.738 |
 | 2026-11-23 | `52dbb44` | `ccr-4c` | `make forecast-m5 USE_FEATURES=false SKIP_PREP=true` | 100 M5 FOODS | 7 | **1 min 57 s** | user 6m13s. No data preparation. 0 failures. Champion MASE 0.740 |
 | 2026-11-23 | `6da5b9d` | `ccr-4c` | `make forecast-m5 SKIP_PREP=true` | 100 M5 FOODS | 7 | **4 min 11 s** | user 13m36s. ARIMA noise warnings filtered: log 73k → 424 lines |
+| 2026-11-25 | `dcd4611` | `ccr-4c` | `make forecast-daily` | 24 synthetic → 39 nodes (hierarchy) | 7 | **1 min 3 s** | user 2m48s. Backtests 34 s, forecast 11 s. Selected MinTraceOLS (MASE 0.707 vs 0.711 unreconciled) |
+| 2026-11-25 | `dcd4611` | `ccr-4c` | `make forecast-monthly` | 24 synthetic daily → monthly, 39 nodes | 4 | **29 s** | user 1m5s. Selected MinTraceShrink: MASE 0.711 vs 0.755 (+5.8%; +12–20% on aggregate levels) |
+| 2026-11-25 | `dcd4611` | `ccr-4c` | `make forecast-tourism` | 304 Tourism Large → 555 nodes (grouped) | 4 | **4 min 47 s** | user 13m28s. First download included. Backtests 186 s, forecast 61 s, reconciliation backtests 18 s. TopDown skipped (grouped hierarchy). Selected none (MASE 0.850); MinTrace better on 7 of 8 levels by 1–3% but worse at the bottom |
+| 2026-11-25 | `dcd4611` | `ccr-4c` | `make forecast-m5 SKIP_PREP=true` | 100 M5 FOODS → 116 nodes (hierarchy) | 7 | **5 min 9 s** | user 14m24s (flat: 4 min 11 s). Backtests 223 s (with fitted values), forecast 57 s, reconciliation backtests 9 s. 0 failures. Selected none (MASE 0.741); MinTraceOLS +0.5–4.7% on aggregate levels |
+| 2026-11-25 | `dcd4611` | `ccr-4c` | `make forecast-m5 FREQUENCY=monthly USE_FEATURES=false` | M5 daily → monthly: 88 of 100 series (12 short of 60 months) → 104 nodes | 4 | **1 min 12 s** | user 2m16s. Includes loading the full daily history. Selected BottomUp: MASE 0.872 vs 0.879 (+10.4% at total) |
 
 ### Per-node breakdown: `make forecast-m5` (features), `52dbb44`, `ccr-4c`
 
@@ -107,3 +112,13 @@ comparison, scaled on full history):
   cloud proxy refused (403) even with github.com allowed. The same file works from
   `https://raw.githubusercontent.com/Nixtla/m5-forecasts/main/datasets/m5.zip`. Unzip it into
   `pipelines/forecasting/data/01_raw/m5/m5/datasets/` and the loader uses the cache.
+
+### Hierarchy overhead (PR 2, `dcd4611`, `ccr-4c`)
+
+On M5 daily, enabling the hierarchy adds 16 aggregate nodes (+16%) and keeps in-sample fitted
+values for every model and window (needed for MinTrace shrinkage and bootstrap intervals). The
+run went from 4 min 11 s to 5 min 9 s (`SKIP_PREP`). Reconciliation itself is cheap: every
+method over 3 backtest windows took 9 s on M5 and 18 s on Tourism (555 nodes, about 2 s per
+method and window). CrostonOptimized fitted values are documented as "very expensive" by
+statsforecast, but they did not show up as a bottleneck at this size.
+

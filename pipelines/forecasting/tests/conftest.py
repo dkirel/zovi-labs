@@ -23,6 +23,7 @@ CONF_BASE = PROJECT_ROOT / "conf" / "base"
 
 os.environ.setdefault("KEDRO_DISABLE_TELEMETRY", "1")
 os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
+os.environ.setdefault("MLFLOW_DISABLE_TELEMETRY", "true")  # no telemetry pings from tests
 
 #: Fast model set for unit tests: one model per behaviour we need to cover
 #: (native intervals, conformal intervals, exog-aware statsforecast, global ML model).
