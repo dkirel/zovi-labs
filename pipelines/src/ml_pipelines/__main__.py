@@ -1,4 +1,4 @@
-"""Run the project as ``python -m forecasting`` (equivalent to ``kedro run``)."""
+"""Run the project as ``python -m ml_pipelines`` (equivalent to ``kedro run``)."""
 
 import sys
 from pathlib import Path

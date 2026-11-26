@@ -20,8 +20,6 @@ from ml_pipelines.forecasting.datasets.synthetic import generate_synthetic
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 CONF_BASE = PROJECT_ROOT / "conf" / "base"
-#: forecasting parameters and catalog (Kedro also picks up conf/base/**/parameters*.yml)
-CONF_FORECASTING = CONF_BASE / "forecasting"
 
 os.environ.setdefault("KEDRO_DISABLE_TELEMETRY", "1")
 os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
@@ -82,9 +80,16 @@ SMALL_SYNTHETIC: dict[str, Any] = {
 
 
 def load_base_params() -> dict[str, Any]:
+    """Every ``parameters*.yml`` under ``conf/base`` (all families), as ``kedro run`` loads them.
+
+    Kedro rejects a top-level key defined in two files, so clashes fail here too.
+    """
     params: dict[str, Any] = {}
-    for path in sorted(CONF_FORECASTING.glob("parameters*.yml")):
-        params.update(yaml.safe_load(path.read_text()) or {})
+    for path in sorted(CONF_BASE.rglob("parameters*.yml")):
+        loaded = yaml.safe_load(path.read_text()) or {}
+        clash = params.keys() & loaded.keys()
+        assert not clash, f"duplicate parameter keys {sorted(clash)} in {path}"
+        params.update(loaded)
     return params
 
 

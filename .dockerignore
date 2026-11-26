@@ -1,0 +1,11 @@
+# Keep local config, data, tracking output and environments out of every image.
+**/.venv
+**/__pycache__
+**/conf/local/*
+!**/conf/local/.gitkeep
+**/data
+**/mlruns
+**/mlartifacts
+**/mlflow.db
+.env
+.git

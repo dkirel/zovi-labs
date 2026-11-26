@@ -35,6 +35,8 @@ mlflow ui --backend-store-uri sqlite:///pipelines/mlflow.db   # browse runs
 Or from `pipelines/`: `uv run kedro run -p forecasting --params "dataset=synthetic,frequency=daily,use_features=true,hierarchy.enabled=true"`.
 The hierarchy is off in `conf/base/forecasting` (flat series); the make targets turn it on
 (`HIERARCHY=true` by default).
+Note: `-p forecasting` is now the whole family; the final stage alone is
+`-p forecasting.forecasting` (it used to be `-p forecasting`).
 Any single stage runs with `kedro run -p forecasting.<stage>`, and `kedro run -p forecasting --from-nodes validate_inputs`
 skips data preparation (what `SKIP_PREP=true` does).
 

@@ -50,6 +50,8 @@ It is standalone: do not import from or reference any other repository.
   (or `shared/` if non-pipeline projects need it too).
 - Parameter keys and catalog entries share one namespace across families: give a new family's
   parameters a top-level key named after it and prefix its catalog entries and data paths.
+  `forecasting` predates this rule and still uses unprefixed names; namespace it before (or when)
+  a second family is added.
 - Local data in git-ignored `pipelines/data/`.
 - Nodes are pure functions with unit tests. Parameters go in `conf/base/<family>/parameters*.yml`, never hard-coded.
 
