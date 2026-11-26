@@ -1,6 +1,6 @@
 # Forecasting pipeline: runtime log
 
-How long `pipelines/forecasting` runs take, measured on real hardware. Use this as a
+How long forecasting runs (`pipelines/`, `kedro run -p forecasting`) take, measured on real hardware. Use this as a
 baseline to decide whether a change made the pipeline slower, how much a config change
 will cost, and where to look when a run "takes too long". Add a row for every new run.
 
@@ -14,7 +14,7 @@ count.
 |---|---|
 | `ccr-4c` | Claude Code cloud container: 4 vCPU, 15 GB RAM, Python 3.11, uv venv |
 
-## End-to-end runs (`kedro run`, all six pipelines)
+## End-to-end runs (`kedro run -p forecasting`, all six stages)
 
 | Date | Commit | Machine | Command | Series | Models | Wall time | Notes |
 |---|---|---|---|---|---|---|---|
@@ -117,7 +117,7 @@ comparison, scaled on full history):
 - `datasetsforecast` downloads M5 from `github.com/Nixtla/m5-forecasts/raw/...`, which the
   cloud proxy refused (403) even with github.com allowed. The same file works from
   `https://raw.githubusercontent.com/Nixtla/m5-forecasts/main/datasets/m5.zip`. Unzip it into
-  `pipelines/forecasting/data/01_raw/m5/m5/datasets/` and the loader uses the cache.
+  `pipelines/data/01_raw/m5/m5/datasets/` and the loader uses the cache.
 
 ### Hierarchy overhead (PR 2, `dcd4611`, `ccr-4c`)
 

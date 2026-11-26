@@ -7,7 +7,7 @@ the applications that expose them, shared code, and deployment tooling.
 
 | Folder        | What lives there                                                   |
 |---------------|--------------------------------------------------------------------|
-| `pipelines/`  | Kedro projects, one folder per pipeline                            |
+| `pipelines/`  | One Kedro project holding every ML pipeline family                 |
 | `agents/`     | LangGraph workflows, one folder per agent                          |
 | `apps/`       | User-facing apps (FastAPI services first, UIs later)               |
 | `shared/`     | `workflows_shared`: settings, logging, data access, model clients  |
@@ -34,7 +34,7 @@ make test              # run the test suite
 Other commands: `make lint` (ruff + pyright) and `make fmt` (format and auto-fix).
 
 Pipelines: `make forecast-daily`, `make forecast-m5`, `make forecast-monthly` and
-`make forecast-tourism` run the [forecasting pipeline](pipelines/forecasting/README.md) (add
+`make forecast-tourism` run the [forecasting pipeline](pipelines/src/ml_pipelines/forecasting/README.md) (add
 `USE_FEATURES=false` for univariate, `FREQUENCY=monthly` for M5 monthly).
 
 ## Branching model
@@ -53,10 +53,8 @@ feature/* ──PR──▶ develop ──release merge──▶ master (product
 
 **A Kedro pipeline**
 
-1. `cd pipelines && uvx kedro new` and name the project.
-2. Add `"pipelines/<name>"` to `members` in the root `pyproject.toml`.
-3. Run `make setup`.
-4. Add a README and a CI path filter. See [pipelines/README.md](pipelines/README.md).
+`pipelines/` is a single Kedro project, so a new pipeline is a new family inside it (no new
+workspace member or CI job). See [pipelines/README.md](pipelines/README.md).
 
 **A LangGraph agent**
 

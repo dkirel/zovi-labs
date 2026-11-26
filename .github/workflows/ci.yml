@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       shared: ${{ steps.filter.outputs.shared }}
-      forecasting: ${{ steps.filter.outputs.forecasting }}
+      pipelines: ${{ steps.filter.outputs.pipelines }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -31,10 +31,10 @@ jobs:
             shared:
               - *root
               - 'shared/**'
-            forecasting:
+            pipelines:
               - *root
               - 'shared/**'
-              - 'pipelines/forecasting/**'
+              - 'pipelines/**'
 
   lint:
     runs-on: ubuntu-latest
@@ -64,9 +64,9 @@ jobs:
       - run: uv sync --all-packages
       - run: uv run pytest shared
 
-  test-forecasting:
+  test-pipelines:
     needs: changes
-    if: needs.changes.outputs.forecasting == 'true'
+    if: needs.changes.outputs.pipelines == 'true'
     runs-on: ubuntu-latest
     env:
       KEDRO_DISABLE_TELEMETRY: "1"
@@ -77,13 +77,13 @@ jobs:
           enable-cache: true
       - run: uv python install 3.11
       - run: uv sync --all-packages
-      - run: uv run pytest pipelines/forecasting
+      - run: uv run pytest pipelines
 
   # Single stable check for branch protection: passes when every job that ran passed
   # (skipped path-filtered jobs count as passing).
   ci-ok:
     if: always()
-    needs: [changes, lint, test-shared, test-forecasting]
+    needs: [changes, lint, test-shared, test-pipelines]
     runs-on: ubuntu-latest
     steps:
       - name: Check job results

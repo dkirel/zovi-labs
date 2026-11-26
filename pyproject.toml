@@ -3,12 +3,12 @@
 
 [tool.uv.workspace]
 # Only list members that exist. To add a project:
-#   - Kedro pipeline:   "pipelines/<name>"  (created with `uvx kedro new` inside pipelines/)
+#   - Kedro pipelines:  already a member ("pipelines" is one Kedro project; add families inside it)
 #   - LangGraph agent:  "agents/<name>"
 #   - App:              "apps/<name>"
 # Each member needs its own pyproject.toml. Then run `make setup` and add a
 # path filter for it in .github/workflows/ci.yml.
-members = ["shared", "pipelines/forecasting"]
+members = ["shared", "pipelines"]
 
 [dependency-groups]
 dev = [
@@ -45,7 +45,7 @@ select = [
 extend-ignore-names = ["X", "X_*"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["workflows_shared", "forecasting"]
+known-first-party = ["workflows_shared", "ml_pipelines"]
 
 # ---------------------------------------------------------------- pyright
 [tool.pyright]
