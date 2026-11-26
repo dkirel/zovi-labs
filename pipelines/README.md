@@ -68,3 +68,28 @@ uv run pytest pipelines/tests/forecasting  # one family
 7. Families never import each other. Code two families need goes in `src/ml_pipelines/common/`.
 
 No workspace or CI change is needed: CI already tests everything under `pipelines/`.
+
+## Before a second family
+
+Forecasting is wired into the whole project, so today **every** Kedro command here needs a
+valid forecasting config:
+
+- Kedro resolves the entire catalog on every run. The `${run:...}` paths in
+  `conf/base/forecasting/catalog.yml` call `ml_pipelines.forecasting.run_context.partition`,
+  which raises unless a forecasting `RunConfig` is active. That holds even for
+  `kedro run -p <other_family>`.
+- `settings.py` registers forecasting's `RunContextHook`, which builds that `RunConfig` from the
+  parameters in `after_context_created` for every session (including `kedro registry list` and
+  `kedro catalog`) and tags whichever MLflow run is active with forecasting tags.
+- `conf/base/mlflow.yml` sends every family's runs to the `forecasting` experiment.
+
+Remove the coupling before (or as part of) adding a second family. Two options:
+
+1. Make it tolerant: build the `RunConfig` only when forecasting's parameters are present,
+   and only tag forecasting runs. Give `${run:...}` a value that can't be mistaken for a real
+   path (and fail at save time) when no forecasting run is active.
+2. Move the partitioning into forecasting itself (e.g. dataset factories or paths computed in
+   its nodes), so nothing project-wide depends on it.
+
+Also namespace forecasting's parameters, catalog entries and data paths (see CLAUDE.md), and
+pick an MLflow experiment per family.

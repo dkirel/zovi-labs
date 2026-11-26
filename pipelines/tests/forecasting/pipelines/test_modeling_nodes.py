@@ -7,7 +7,7 @@ import pytest
 from matplotlib.figure import Figure
 
 from ml_pipelines.forecasting.config import RunConfig
-from ml_pipelines.forecasting.pipelines.forecasting import nodes as fc
+from ml_pipelines.forecasting.pipelines.forecast import nodes as fc
 from ml_pipelines.forecasting.pipelines.model_evaluation import nodes as ev
 from ml_pipelines.forecasting.pipelines.reporting import nodes as rp
 from ml_pipelines.forecasting.schemas import contract_schema

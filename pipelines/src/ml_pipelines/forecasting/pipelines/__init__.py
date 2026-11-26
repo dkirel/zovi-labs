@@ -8,7 +8,7 @@ from ml_pipelines.forecasting.pipelines import (
     data_ingestion,
     data_preparation,
     diagnostics,
-    forecasting,
+    forecast,
     model_evaluation,
     reporting,
 )
@@ -18,7 +18,7 @@ STAGES = {
     "data_ingestion": data_ingestion,
     "diagnostics": diagnostics,
     "model_evaluation": model_evaluation,
-    "forecasting": forecasting,
+    "forecast": forecast,
     "reporting": reporting,
 }
 

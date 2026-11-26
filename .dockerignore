@@ -1,11 +1,13 @@
 # Keep local config, data, tracking output and environments out of every image.
+# Data and tracking paths are anchored to their real roots: a bare `data` pattern would also
+# drop source packages named `data`. Add new data roots here as projects appear.
 **/.venv
 **/__pycache__
-**/conf/local/*
-!**/conf/local/.gitkeep
-**/data
-**/mlruns
-**/mlartifacts
-**/mlflow.db
 .env
 .git
+pipelines/conf/local/*
+!pipelines/conf/local/.gitkeep
+pipelines/data
+pipelines/mlruns
+pipelines/mlartifacts
+pipelines/mlflow.db

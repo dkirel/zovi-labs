@@ -19,7 +19,7 @@ LIBRARY_FREE = [
     "pipelines/reporting/nodes.py",
     "pipelines/diagnostics/nodes.py",
     "pipelines/model_evaluation/nodes.py",
-    "pipelines/forecasting/nodes.py",
+    "pipelines/forecast/nodes.py",
 ]
 HIERARCHY_MODULES = {"hierarchy.py", "reconciliation.py"}
 

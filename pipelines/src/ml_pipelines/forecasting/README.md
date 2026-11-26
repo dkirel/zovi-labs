@@ -35,8 +35,8 @@ mlflow ui --backend-store-uri sqlite:///pipelines/mlflow.db   # browse runs
 Or from `pipelines/`: `uv run kedro run -p forecasting --params "dataset=synthetic,frequency=daily,use_features=true,hierarchy.enabled=true"`.
 The hierarchy is off in `conf/base/forecasting` (flat series); the make targets turn it on
 (`HIERARCHY=true` by default).
-Note: `-p forecasting` is now the whole family; the final stage alone is
-`-p forecasting.forecasting` (it used to be `-p forecasting`).
+Note: `-p forecasting` now runs the whole family; the final stage alone is
+`-p forecasting.forecast` (it used to be `-p forecasting`).
 Any single stage runs with `kedro run -p forecasting.<stage>`, and `kedro run -p forecasting --from-nodes validate_inputs`
 skips data preparation (what `SKIP_PREP=true` does).
 
@@ -72,7 +72,7 @@ Parquet outputs of the previous one.
 | `data_ingestion` | Pandera validation, leading-zero trimming, explicit gap filling, resampling to the run frequency (target summed, features by `agg`), history checks, hierarchy aggregation (every node of every level, summing matrix, tags), future-features frame for every node. |
 | `diagnostics` | One row per series (every node of every level): length, % zeros/missing, outliers, ADI/CV² and Syntetos-Boylan class, STL trend/seasonal strength, dominant period, ADF/KPSS, lumpiness/stability, spectral entropy, feature correlations, recommended model families. Computed in parallel with joblib. |
 | `model_evaluation` | Rolling-origin backtests of every node with every model (one vectorized call per library), metric registry, per-series leaderboard with metric fallback; then reconciliation backtests: each window's per-node champions reconciled with every method, scored with the same metrics, and a leaderboard per hierarchy level × method that selects the method. |
-| `forecasting` | Refits every model on full history, forecasts the horizon, reconciles the champions with the selected method, marks `is_champion`/`rank`, writes the contract (base and reconciled rows). |
+| `forecast` | Refits every model on full history, forecasts the horizon, reconciles the champions with the selected method, marks `is_champion`/`rank`, writes the contract (base and reconciled rows). |
 | `reporting` | Summary table, reconciliation summary per level, forecast plots per level, headline metrics; logs everything to one MLflow run tagged with dataset, frequency, feature mode and hierarchy. |
 
 Design rules: no Python loops over series in modeling or evaluation (vectorized library calls
@@ -291,7 +291,7 @@ How it works:
 4. **Selection**: the best method at `selection_level` by the primary metric (mean over the
    nodes and windows of that level; `all` = every node) is used for the forecasts. If `none` wins,
    the forecasts stay unreconciled.
-5. **Forecasting** (`forecasting.reconcile_forecasts`): the champions' forecasts are reconciled
+5. **Forecast** (`forecast.reconcile_forecasts`): the champions' forecasts are reconciled
    with the selected method; the contract gets the reconciled rows next to the base rows.
 
 Details:

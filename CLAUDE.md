@@ -52,6 +52,11 @@ It is standalone: do not import from or reference any other repository.
   parameters a top-level key named after it and prefix its catalog entries and data paths.
   `forecasting` predates this rule and still uses unprefixed names; namespace it before (or when)
   a second family is added.
+- Today every Kedro command in the project (any family, `kedro registry list`, `kedro catalog`)
+  needs a valid forecasting config: Kedro resolves the whole catalog on every run, and
+  forecasting's `${run:...}` paths and `RunContextHook` (registered in `settings.py`) build the
+  forecasting `RunConfig` for every session. Before adding a second family, remove this coupling
+  (see "Before a second family" in `pipelines/README.md`).
 - Local data in git-ignored `pipelines/data/`.
 - Nodes are pure functions with unit tests. Parameters go in `conf/base/<family>/parameters*.yml`, never hard-coded.
 

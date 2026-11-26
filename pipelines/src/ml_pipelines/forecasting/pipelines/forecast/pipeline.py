@@ -1,6 +1,6 @@
 from kedro.pipeline import Pipeline, node, pipeline
 
-from ml_pipelines.forecasting.pipelines.forecasting import nodes as n
+from ml_pipelines.forecasting.pipelines.forecast import nodes as n
 
 
 def create_pipeline(**kwargs: object) -> Pipeline:
