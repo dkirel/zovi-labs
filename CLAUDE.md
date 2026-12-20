@@ -65,6 +65,10 @@ It is standalone: do not import from or reference any other repository.
   `master` is production. There is no `main` branch; never create one.
 - Create small feature branches off `develop` and open pull requests into `develop`.
   Never commit or push directly to `master`.
+- Delete feature branches once merged. At the start of every session, list remote branches
+  and delete any whose PR has merged into `develop` (check merged PRs via the GitHub API, since
+  squash merges don't show up in `git branch --merged`). Never delete `develop`, `master`, or a
+  branch with unmerged commits or an open PR.
 - `master` is only updated by merging `develop` for a production release, and only when asked.
 - Before finishing any task: run `make lint` and `make test` and fix failures.
 - Runtime baselines for pipelines live in `docs/benchmarks/` (e.g. `forecasting-runtimes.md`).
