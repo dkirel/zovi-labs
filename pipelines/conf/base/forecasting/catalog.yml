@@ -170,5 +170,14 @@ forecast_plots:
     overwrite: true
     save_args: {format: png, dpi: 110}
 
+backtest_plots:
+  <<: *artifact
+  artifact_path: plots
+  dataset:
+    type: matplotlib.MatplotlibDataset
+    filepath: data/08_reporting/${_run}/backtests
+    overwrite: true
+    save_args: {format: png, dpi: 110}
+
 headline_metrics:
   type: kedro_mlflow.io.metrics.MlflowMetricsHistoryDataset

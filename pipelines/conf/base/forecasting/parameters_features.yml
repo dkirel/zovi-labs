@@ -7,5 +7,11 @@ features:
     - {name: snap, agg: sum}
     - {name: event_flag, agg: max}
   tourism: []
+  food_demand:
+    - {name: checkout_price, agg: mean}
+    - {name: base_price, agg: mean}
+    - {name: emailer_for_promotion, agg: max}
+    - {name: homepage_featured, agg: max}
+    - {name: op_area, agg: mean}
   synthetic:
     - {name: promo, agg: sum}

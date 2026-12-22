@@ -13,6 +13,7 @@ count.
 | Id | Description |
 |---|---|
 | `ccr-4c` | Claude Code cloud container: 4 vCPU, 15 GB RAM, Python 3.11, uv venv |
+| `local-win-8c` | Windows workstation: 8 logical processors, 15.1 GB RAM, Python 3.11, uv venv |
 
 ## End-to-end runs (`kedro run -p forecasting`, all six stages)
 
@@ -36,6 +37,9 @@ count.
 | 2026-11-25 | `710283f` | `ccr-4c` | `make forecast-m5` | 116 nodes | 7 | **5 min 26 s** | user 15m22s, includes prep into the new `data/01_raw/m5/daily/`. Same selection (none, 0.741). 0 failures |
 | 2026-11-25 | `710283f` | `ccr-4c` | `make forecast-m5 FREQUENCY=monthly USE_FEATURES=false` | 104 nodes | 4 | **1 min 27 s** | Includes prep into `data/01_raw/m5/monthly/`. BottomUp 0.872 vs 0.879 |
 | 2026-11-25 | `710283f` | `ccr-4c` | `make forecast-m5 SKIP_PREP=true` (after the monthly run) | 116 nodes | 7 | **4 min 37 s** | Reuses the daily raw frames; before raw partitioning by frequency this failed after a monthly run |
+| 2026-12-21 | `628c453` | `local-win-8c` | `kedro run -p forecasting --params "dataset=synthetic,frequency=daily,use_features=true,hierarchy.enabled=true"` | 24 synthetic → 39 nodes | 7 | **94.2 s** | Full run, features and hierarchy enabled; MinTraceOLS selected |
+| 2026-12-21 | working tree | `local-win-8c` | `kedro run -p forecasting --params "dataset=food_demand,frequency=weekly,use_features=true,datasets.food_demand.n_centers=2,datasets.food_demand.n_meals=2,hierarchy.enabled=true,compute.n_jobs=1"` | 4 bottom series → 8 nodes | 4 | **21.7 s** | Kaggle Food Demand; 2 centers × 2 meals, 10-week holdout; MinTraceShrink selected (MASE 0.427) |
+| 2026-12-21 | working tree | `local-win-8c` | same Food Demand subset (includes backtest comparison plots) | 4 bottom series → 8 nodes | 4 | **44.4 s** | Rerun after adding historical actual-vs-forecast charts; MinTraceShrink selected (MASE 0.427) |
 
 ### Per-node breakdown: `make forecast-m5` (features), `52dbb44`, `ccr-4c`
 
@@ -127,4 +131,3 @@ run went from 4 min 11 s to 5 min 9 s (`SKIP_PREP`). Reconciliation itself is ch
 method over 3 backtest windows took 9 s on M5 and 18 s on Tourism (555 nodes, about 2 s per
 method and window). CrostonOptimized fitted values are documented as "very expensive" by
 statsforecast, but they did not show up as a bottleneck at this size.
-

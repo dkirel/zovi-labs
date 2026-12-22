@@ -36,5 +36,18 @@ def create_pipeline(**kwargs: object) -> Pipeline:
                 outputs="forecast_plots",
                 name="plot_forecasts",
             ),
+            node(
+                n.plot_backtest_forecasts,
+                inputs=[
+                    "history",
+                    "backtest_forecasts",
+                    "leaderboard",
+                    "reconciled_backtests",
+                    "reconciliation_leaderboard",
+                    "parameters",
+                ],
+                outputs="backtest_plots",
+                name="plot_backtest_forecasts",
+            ),
         ]
     )

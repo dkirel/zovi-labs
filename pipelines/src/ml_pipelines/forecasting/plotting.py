@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 import matplotlib
 
 matplotlib.use("Agg")
 
+import matplotlib.dates as mdates  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 from matplotlib.figure import Figure  # noqa: E402
+from matplotlib.ticker import FuncFormatter  # noqa: E402
 
 from ml_pipelines.forecasting.columns import DS, YHAT, Y, hi_col, lo_col  # noqa: E402
 
@@ -84,12 +88,64 @@ def forecast_plot(
     return fig
 
 
+def backtest_plot(
+    history: pd.DataFrame,
+    forecasts: pd.DataFrame,
+    *,
+    title: str,
+    period_origin: pd.Timestamp | None = None,
+) -> Figure:
+    """Plot actual history with rolling-origin forecast windows and their actual outcomes."""
+    fig, ax = plt.subplots(figsize=(10, 4.5))
+    hist = history.sort_values(DS)
+    ax.plot(hist[DS], hist[Y], color="black", lw=1, label="actual")
+    windows = forecasts.sort_values(["cutoff", DS])
+    for window_no, (cutoff, window) in enumerate(windows.groupby("cutoff", sort=True), start=1):
+        window = window.sort_values(DS)
+        ax.plot(
+            window[DS],
+            window[YHAT],
+            marker="o",
+            ms=3,
+            lw=1.5,
+            label=f"forecast window {window_no}",
+        )
+        ax.scatter(
+            window[DS],
+            window[Y],
+            marker="x",
+            s=24,
+            color="black",
+            zorder=3,
+            label="actual in forecast window" if window_no == 1 else None,
+        )
+        cutoff_date = cast(pd.Timestamp, cutoff)
+        cutoff_x = float(mdates.date2num(cutoff_date.to_pydatetime()))
+        ax.axvline(cutoff_x, color="grey", lw=0.8, ls=":")
+    ax.set(title=title, xlabel="", ylabel="orders")
+    if period_origin is not None:
+        origin = pd.Timestamp(period_origin)
+
+        def period_label(value: float, _: float) -> str:
+            timestamp = pd.Timestamp(mdates.num2date(value).replace(tzinfo=None))
+            period = max(1, (timestamp - origin).days // 7 + 1)
+            return f"W{period}"
+
+        ax.xaxis.set_major_formatter(FuncFormatter(period_label))
+        ax.set_xlabel("Kaggle week (calendar dates are not provided)")
+    ax.legend(frameon=False, loc="upper left", fontsize=8)
+    fig.autofmt_xdate()
+    fig.tight_layout()
+    return fig
+
+
 def safe_name(unique_id: str) -> str:
     return "".join(c if c.isalnum() or c in "-_." else "_" for c in unique_id)
 
 
 __all__ = [
     "class_counts",
+    "backtest_plot",
     "forecast_plot",
     "safe_name",
     "sbc_scatter",

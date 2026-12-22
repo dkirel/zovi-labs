@@ -91,6 +91,7 @@ def test_kedro_run_end_to_end(
     n_plots = 2 + 1 + 2 + 2 + 2 if hierarchical else 2  # 2 per level (total has 1 node)
     assert len(list((reporting / "forecasts").glob("*.png"))) == n_plots
     assert len(list((reporting / "diagnostics").glob("*.png"))) == 3
+    assert list((reporting / "backtests").glob("*.png"))  # historical actual-vs-forecast plots
 
     board = pd.read_parquet(out / "reconciliation_leaderboard.parquet")
     if hierarchical:
