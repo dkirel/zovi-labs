@@ -38,6 +38,9 @@ datasets:
       # prices/calendar, so weekly and monthly runs are univariate (use_features=false); with
       # features the run fails on the future-features check.
       monthly: {start_date: null, holdout_periods: 0}
+      # Weekly needs 124 periods; retain all history. M5's future covariates do not cover 10 weeks,
+      # so weekly M5 runs must be univariate (use_features=false).
+      weekly: {start_date: null, holdout_periods: 0}
     category: FOODS
     stores: [CA_1, CA_2, TX_1, WI_1]
     n_items: 25                # 25 items x 4 stores = 100 bottom-level series

@@ -206,3 +206,8 @@ def test_loader_params_apply_frequency_overrides(make_params_fn: Any) -> None:
         weekly_synthetic, RunConfig.from_params(weekly_synthetic)
     )
     assert weekly_synthetic_loader["n_periods"] == 1500
+
+    weekly_m5 = make_params_fn(dataset="m5", frequency="weekly")
+    weekly_m5_loader = loader_params(weekly_m5, RunConfig.from_params(weekly_m5))
+    assert weekly_m5_loader["start_date"] is None
+    assert weekly_m5_loader["holdout_periods"] == 0

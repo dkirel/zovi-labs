@@ -13,9 +13,10 @@ writes a stable **forecast contract** for downstream pipelines (e.g. inventory o
 Every run is tracked in MLflow.
 
 Configured frequencies: daily, weekly, and monthly (monthly can be rolled up from daily data).
-Each dataset/frequency combination must provide enough history. Weekly is configured for synthetic
-and Food Demand; other sources need appropriate history and known-future features. Hierarchies: any
-number of levels, strictly hierarchical or grouped.
+Each dataset/frequency combination must provide enough history. Weekly history is configured for
+synthetic, M5, and Food Demand; M5 requires a univariate weekly run because its future features do
+not cover the 10-week horizon. Other sources need appropriate history and known-future features.
+Hierarchies: any number of levels, strictly hierarchical or grouped.
 
 ## Quickstart
 
@@ -266,7 +267,8 @@ metric was used.
 Config only. Add an entry to `parameters_frequency.yml`, e.g.
 `weekly: {freq: W-MON, horizon: 13, season_length: 52, backtest: {n_windows: 3, step_size: 13}}`,
 and run with `--params frequency=weekly` (with data at that frequency and enough history;
-synthetic has a weekly history override, while Food Demand is natively weekly). Every series needs at
+synthetic and M5 have weekly history overrides, while Food Demand is natively weekly). Weekly M5
+must be univariate because its future covariates cover only 28 days. Every series needs at
 least `h + step_size × (n_windows − 1) + 2 × season_length` observations after trimming (this
 equals `horizon × n_windows + 2 × season_length` when `step_size == horizon`). Shorter series are
 dropped or flagged (`ingestion.short_history`) and listed in the ingestion report. Models that
