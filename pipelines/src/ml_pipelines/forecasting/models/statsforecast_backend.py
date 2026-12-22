@@ -31,6 +31,10 @@ from ml_pipelines.forecasting.models.registry import import_object, register_bac
 def _model_class(class_path: str) -> type:
     if "." in class_path:
         return import_object(class_path)
+    if class_path == "AutoARIMA":
+        # StatsForecast uses spawned worker processes on Windows, which do not inherit
+        # temporary warning filters set by the calling process.
+        return _QuietAutoARIMA
     return getattr(sf_models, class_path)
 
 
@@ -68,7 +72,8 @@ def _quiet_arima_init() -> Iterator[None]:
 
     On 100 M5 series they produced ~2,000 and ~10,000 warnings per run (each expanded to
     several log lines by Kedro). Real failures still raise and are recorded in ``failures``.
-    The filters are set before the library forks its workers, so they apply there too.
+    AutoARIMA applies these filters around each fit/forecast call so they also work in
+    StatsForecast's spawned worker processes on Windows.
     """
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", SingularMatrixWarning)
@@ -82,6 +87,26 @@ def _quiet_arima_init() -> Iterator[None]:
             "ignore", message="Computing fitted values for", category=UserWarning
         )
         yield
+
+
+class _QuietAutoARIMA(sf_models.AutoARIMA):
+    """Apply targeted ARIMA warning filters in whichever process runs the model."""
+
+    def fit(self, y: np.ndarray, X: np.ndarray | None = None) -> _QuietAutoARIMA:
+        with _quiet_arima_init():
+            return super().fit(y=y, X=X)
+
+    def forecast(
+        self,
+        y: np.ndarray,
+        h: int,
+        X: np.ndarray | None = None,
+        X_future: np.ndarray | None = None,
+        level: list[int] | None = None,
+        fitted: bool = False,
+    ) -> dict[str, Any]:
+        with _quiet_arima_init():
+            return super().forecast(y=y, h=h, X=X, X_future=X_future, level=level, fitted=fitted)
 
 
 @register_backend

@@ -103,6 +103,55 @@ def test_quiet_arima_init_filters_only_known_noise() -> None:
     assert [str(w.message) for w in caught] == ["something else", "possible convergence problem"]
 
 
+def test_auto_arima_filters_warnings_inside_model_methods(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import inspect
+
+    import statsforecast.models as sf_models
+
+    from ml_pipelines.forecasting.models.statsforecast_backend import _QuietAutoARIMA
+
+    def noisy_fit(self: Any, y: np.ndarray, X: np.ndarray | None = None) -> Any:
+        warnings.warn_explicit(
+            "possible convergence problem: minimize gave code 2]",
+            UserWarning,
+            "arima.py",
+            673,
+            module="statsforecast.arima",
+        )
+        return self
+
+    def noisy_forecast(
+        self: Any,
+        y: np.ndarray,
+        h: int,
+        X: np.ndarray | None = None,
+        X_future: np.ndarray | None = None,
+        level: list[int] | None = None,
+        fitted: bool = False,
+    ) -> dict[str, Any]:
+        warnings.warn_explicit(
+            "possible convergence problem: minimize gave code 2]",
+            UserWarning,
+            "arima.py",
+            673,
+            module="statsforecast.arima",
+        )
+        return {"mean": np.zeros(h)}
+
+    monkeypatch.setattr(sf_models.AutoARIMA, "fit", noisy_fit)
+    monkeypatch.setattr(sf_models.AutoARIMA, "forecast", noisy_forecast)
+    model = _QuietAutoARIMA(alias="test")
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        model.fit(np.array([1.0, 2.0, 3.0]))
+        model.forecast(np.array([1.0, 2.0, 3.0]), h=2)
+
+    assert caught == []
+    assert "level" in inspect.signature(_QuietAutoARIMA.forecast).parameters
+
+
 def test_interval_probe_is_silent() -> None:
     from ml_pipelines.forecasting.models.statsforecast_backend import _has_native_intervals
 
