@@ -12,8 +12,11 @@ champions so the forecasts add up across the hierarchy, forecasts with quantiles
 writes a stable **forecast contract** for downstream pipelines (e.g. inventory optimization).
 Every run is tracked in MLflow.
 
-Frequencies: daily, weekly, and monthly (monthly can be rolled up from daily data). Hierarchies:
-any number of levels, strictly hierarchical or grouped.
+Configured frequencies: daily, weekly, and monthly (monthly can be rolled up from daily data).
+Each dataset/frequency combination must provide enough history. Weekly history is configured for
+synthetic, M5, and Food Demand; M5 requires a univariate weekly run because its future features do
+not cover the 10-week horizon. Other sources need appropriate history and known-future features.
+Hierarchies: any number of levels, strictly hierarchical or grouped.
 
 ## Quickstart
 
@@ -28,7 +31,7 @@ make forecast-m5 SKIP_PREP=true          # start at ingestion, reusing data/01_r
 make forecast-monthly                    # synthetic daily data rolled up to monthly
 make forecast-m5 FREQUENCY=monthly USE_FEATURES=false   # M5 rolled up to monthly
 make forecast-tourism                    # Tourism Large: monthly, grouped hierarchy, no features
-make forecast-food-demand                # Kaggle meal orders: weekly, top 10 centers/meals, holdout evaluation
+make forecast-food-demand                # Kaggle meal orders: weekly, top 10 centers/meals; rolling backtest metrics
 make forecast-food-demand FOOD_HOLDOUT=0 # forecast Kaggle's unlabeled weeks 146-155
 make forecast-m5 HIERARCHY=false         # any target: flat bottom-level series only
 mlflow ui --backend-store-uri sqlite:///pipelines/mlflow.db   # browse runs
@@ -143,9 +146,12 @@ and price data cover the forecast horizon. The default `auto` uses the horizon, 
 value shorter than the horizon is rejected (0 disables the holdout).
 
 **M5 monthly** keeps all ~64 months of history (`frequency_overrides.monthly`), because monthly
-needs 60. M5 has only 28 days of future prices and calendar, which can't cover a 12-month
-horizon, so monthly M5 runs are univariate: `make forecast-m5 FREQUENCY=monthly USE_FEATURES=false`
-(with features the run stops at the future-features check, by design).
+needs 60. Weekly M5 also keeps all daily history (`frequency_overrides.weekly`) so it has enough
+weeks for backtesting and annual seasonality. M5 has only 28 days of future prices and calendar,
+which cannot cover weekly or 12-month horizons, so weekly/monthly M5 runs are univariate:
+`make forecast-m5 FREQUENCY=weekly USE_FEATURES=false` or
+`make forecast-m5 FREQUENCY=monthly USE_FEATURES=false` (with features the run stops at the
+future-features check, by design).
 
 **Tourism Large** (304 monthly series, 1998–2016, no features) is downloaded once from
 `datasets.tourism.download_url` into `data/01_raw/tourism/`. Its codes (`AAAHol` = state A,
@@ -156,8 +162,11 @@ grouped (geography × purpose): see `hierarchy.datasets.tourism.levels`.
 **Food Demand Forecasting** is downloaded once from Kaggle into `data/01_raw/food_demand/`.
 It contains weekly meal orders by fulfillment center (training weeks 1–145 and unlabeled test
 weeks 146–155), plus meal and center metadata. The default configuration selects the 10 highest-
-volume centers and meals (up to 100 center-meal combinations), uses price/promotion/center-area
-features, and holds out the final 10 labeled weeks to evaluate forecasts. Results are stored under
+volume centers and meals (up to 100 center-meal combinations) and uses price/promotion/center-area
+features. The final 10 labeled weeks are excluded from model fitting so their known covariates
+cover the forecast horizon; those held-out targets are not currently scored. Reported metrics and
+plots come from rolling-origin backtests, and champion selection uses those same backtests.
+Results are stored under
 `data/07_model_output/food_demand/weekly/features/` and `data/08_reporting/food_demand/weekly/features/`.
 Set `FOOD_CENTERS` and `FOOD_MEALS` to change the subset. The Kaggle test data has no labels, so
 `make forecast-food-demand FOOD_HOLDOUT=0` instead trains through week 145 and forecasts weeks
@@ -257,7 +266,9 @@ metric was used.
 
 Config only. Add an entry to `parameters_frequency.yml`, e.g.
 `weekly: {freq: W-MON, horizon: 13, season_length: 52, backtest: {n_windows: 3, step_size: 13}}`,
-and run with `--params frequency=weekly` (with data at that frequency). Every series needs at
+and run with `--params frequency=weekly` (with data at that frequency and enough history;
+synthetic and M5 have weekly history overrides, while Food Demand is natively weekly). Weekly M5
+must be univariate because its future covariates cover only 28 days. Every series needs at
 least `h + step_size × (n_windows − 1) + 2 × season_length` observations after trimming (this
 equals `horizon × n_windows + 2 × season_length` when `step_size == horizon`). Shorter series are
 dropped or flagged (`ingestion.short_history`) and listed in the ingestion report. Models that

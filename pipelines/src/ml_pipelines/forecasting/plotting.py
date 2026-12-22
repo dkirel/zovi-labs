@@ -93,13 +93,19 @@ def backtest_plot(
     forecasts: pd.DataFrame,
     *,
     title: str,
+    history_tail: int = 120,
     period_origin: pd.Timestamp | None = None,
 ) -> Figure:
-    """Plot actual history with rolling-origin forecast windows and their actual outcomes."""
+    """Plot a history lead-in and rolling-origin forecast windows with actual outcomes."""
     fig, ax = plt.subplots(figsize=(10, 4.5))
     hist = history.sort_values(DS)
-    ax.plot(hist[DS], hist[Y], color="black", lw=1, label="actual")
     windows = forecasts.sort_values(["cutoff", DS])
+    if not windows.empty:
+        first_forecast = windows[DS].min()
+        lead_in = hist.loc[hist[DS] < first_forecast].tail(history_tail)
+        backtest_span = hist.loc[(hist[DS] >= first_forecast) & (hist[DS] <= windows[DS].max())]
+        hist = pd.concat([lead_in, backtest_span], ignore_index=True)
+    ax.plot(hist[DS], hist[Y], color="black", lw=1, label="actual")
     for window_no, (cutoff, window) in enumerate(windows.groupby("cutoff", sort=True), start=1):
         window = window.sort_values(DS)
         ax.plot(
@@ -122,7 +128,7 @@ def backtest_plot(
         cutoff_date = cast(pd.Timestamp, cutoff)
         cutoff_x = float(mdates.date2num(cutoff_date.to_pydatetime()))
         ax.axvline(cutoff_x, color="grey", lw=0.8, ls=":")
-    ax.set(title=title, xlabel="", ylabel="orders")
+    ax.set(title=title, xlabel="", ylabel="y")
     if period_origin is not None:
         origin = pd.Timestamp(period_origin)
 

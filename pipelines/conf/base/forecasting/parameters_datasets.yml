@@ -7,6 +7,7 @@ datasets:
     source_frequency: daily
     frequency_overrides:
       monthly: {n_periods: 2000}   # ~5.5 years of daily data: monthly needs 60 months of history
+      weekly: {n_periods: 1500}    # enough weekly history for two annual seasons and backtests
     n_states: 2
     stores_per_state: 2
     n_depts: 2
@@ -33,9 +34,13 @@ datasets:
     source_frequency: daily
     frequency_overrides:
       # Monthly needs 60 months of history (12 + 2 x 12 backtest + 2 x 12 seasons) and M5 has 64,
-      # so keep all of it. M5 has only 28 days of future prices/calendar, so monthly runs are
-      # univariate (use_features=false); with features the run fails on the future-features check.
+      # so keep all of it. Weekly also needs the full history. M5 has only 28 days of future
+      # prices/calendar, so weekly and monthly runs are univariate (use_features=false); with
+      # features the run fails on the future-features check.
       monthly: {start_date: null, holdout_periods: 0}
+      # Weekly needs 124 periods; retain all history. M5's future covariates do not cover 10 weeks,
+      # so weekly M5 runs must be univariate (use_features=false).
+      weekly: {start_date: null, holdout_periods: 0}
     category: FOODS
     stores: [CA_1, CA_2, TX_1, WI_1]
     n_items: 25                # 25 items x 4 stores = 100 bottom-level series

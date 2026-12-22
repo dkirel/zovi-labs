@@ -8,7 +8,7 @@ config and tests. Kedro is required here: no plain scripts or other orchestrator
 
 | Family | What it does | Docs |
 |---|---|---|
-| `forecasting` | Config-driven multi-library forecasting (statsforecast, mlforecast) with diagnostics, backtesting, champion selection, hierarchical reconciliation (hierarchicalforecast), daily and monthly frequencies, quantile forecasts and MLflow tracking. | [README](src/ml_pipelines/forecasting/README.md) |
+| `forecasting` | Config-driven multi-library forecasting (statsforecast, mlforecast) with diagnostics, backtesting, champion selection, hierarchical reconciliation (hierarchicalforecast), daily, weekly and monthly frequencies, quantile forecasts and MLflow tracking. | [README](src/ml_pipelines/forecasting/README.md) |
 
 ## Layout
 

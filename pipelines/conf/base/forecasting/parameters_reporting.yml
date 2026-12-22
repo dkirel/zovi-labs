@@ -2,4 +2,4 @@ reporting:
   plot_sample_size: 4     # random series to plot (seeded); per hierarchy level when enabled
   plot_seed: 42
   plot_series: []         # explicit unique_ids to always plot
-  history_tail: 120       # history periods shown before the forecast
+  history_tail: 120       # history periods shown before forecast/backtest windows

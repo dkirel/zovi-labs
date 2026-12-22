@@ -1,12 +1,14 @@
 """Kaggle Food Demand Forecasting data (weekly meal orders by fulfillment center).
 
 The Kaggle archive is downloaded once into ``data/01_raw/food_demand``. The original test
-partition has no actual ``num_orders``; we use the final training weeks as an honest holdout and
-use Kaggle's test covariates only as known-future features beyond that holdout.
+partition has no actual ``num_orders``; the final training weeks are withheld from model fitting
+so their covariates cover the forecast horizon. They are not currently scored: reported metrics
+come from rolling-origin backtests.
 """
 
 from __future__ import annotations
 
+import logging
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -27,6 +29,8 @@ FOOD_DEMAND_FEATURES = [
     "homepage_featured",
     "op_area",
 ]
+
+logger = logging.getLogger(__name__)
 
 
 class FoodDemandConfig(BaseModel):
@@ -148,9 +152,53 @@ def prepare_food_demand(
         + "/"
         + joined["meal_id"].astype(str)
     )
-    features = joined[["unique_id", "ds", *FOOD_DEMAND_FEATURES]].copy()
+    # Kaggle omits center-meal-week rows for meals that were not offered. Complete each series'
+    # feature calendar through the last available week: carry prices/area forward and treat an
+    # absent promotion row as no promotion. Do not backfill prices from future observations.
+    last_week = int(joined["week"].max())
+    first_weeks = joined.groupby("unique_id")["week"].min()
+    feature_grid = pd.DataFrame(
+        [
+            (uid, week)
+            for uid, first_week in first_weeks.items()
+            for week in range(int(first_week), last_week + 1)
+        ],
+        columns=["unique_id", "week"],
+    )
+    observed_features = joined[["unique_id", "week", *FOOD_DEMAND_FEATURES]].copy()
     for column in FOOD_DEMAND_FEATURES:
-        features[column] = pd.to_numeric(features[column], errors="raise").astype(float)
+        numeric = pd.to_numeric(observed_features[column], errors="raise")
+        observed_features[column] = numeric.astype(float)
+    features = feature_grid.merge(
+        observed_features, on=["unique_id", "week"], how="left", validate="one_to_one"
+    ).sort_values(["unique_id", "week"], ignore_index=True)
+    incomplete = features[FOOD_DEMAND_FEATURES].isna().any(axis="columns")
+    forecast_start_week = target_end_week + 1
+    forecast_end_week = forecast_start_week + horizon - 1
+    history_gaps = incomplete & (features["week"] <= target_end_week)
+    horizon_gaps = incomplete & features["week"].between(forecast_start_week, forecast_end_week)
+    if incomplete.any():
+        logger.info(
+            "Filling %d missing food-demand feature rows across %d series "
+            "(history: %d rows/%d series; forecast horizon: %d rows/%d series)",
+            int(incomplete.sum()),
+            int(features.loc[incomplete, "unique_id"].nunique()),
+            int(history_gaps.sum()),
+            int(features.loc[history_gaps, "unique_id"].nunique()),
+            int(horizon_gaps.sum()),
+            int(features.loc[horizon_gaps, "unique_id"].nunique()),
+        )
+    carry_forward = ["checkout_price", "base_price", "op_area"]
+    features[carry_forward] = features.groupby("unique_id")[carry_forward].ffill()
+    features[["emailer_for_promotion", "homepage_featured"]] = features[
+        ["emailer_for_promotion", "homepage_featured"]
+    ].fillna(0.0)
+    if features[FOOD_DEMAND_FEATURES].isna().any().any():
+        raise ValueError("food-demand features have no prior value to fill a missing week")
+    features["ds"] = pd.Timestamp("2013-01-07") + pd.to_timedelta(
+        (features["week"] - 1) * 7, unit="D"
+    )
+    features = features[["unique_id", "ds", *FOOD_DEMAND_FEATURES]]
 
     train_selected = train.merge(
         joined[["week", "center_id", "meal_id", "unique_id", "ds"]],
