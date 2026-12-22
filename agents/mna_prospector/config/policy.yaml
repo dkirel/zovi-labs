@@ -1,0 +1,29 @@
+version: 1
+recommendation:
+  min_coverage: 0.75
+  min_fit_floor: 50
+evidence:
+  independent_origins_for_strong: 2
+  near_duplicate_similarity: 0.85
+  max_age_days:
+    operating_status: 180
+    pricing: 365
+    leadership: 365
+    ownership: 365
+    demand: 730
+    default: 730
+budgets:
+  disqualifiers:
+    tool_calls: 8
+    fetches: 4
+    usd: 0.30
+  investigate:
+    tool_calls: 18
+    fetches: 9
+    usd: 0.95
+  follow_up:
+    tool_calls: 6
+    fetches: 3
+    usd: 0.35
+  candidate_total_usd: 2.50
+  max_calls_without_new_claim: 5

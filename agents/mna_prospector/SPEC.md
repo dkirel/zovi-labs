@@ -2,13 +2,13 @@
 
 A configurable, evidence-driven acquisition research system. It finds exceptional, overlooked businesses that fit an investment focus and gives a human reviewer short, trustworthy, decision-ready briefs.
 
-**v1 scope:** boutique wellness brands in Miami-Dade County, ending in up to 10 reviewed briefs.
-**Home:** `agents/prospector/` in the zovi-labs monorepo, with its review UI in `apps/prospector-review/`.
+**v1 scope:** boutique wellness brands across Florida, ending in up to 10 reviewed briefs. Discovery and investigation remain bounded by the campaign limits and budget; a Florida-wide run does not imply exhaustive statewide recall.
+**Home:** `agents/mna_prospector/` in the zovi-labs monorepo, with its review UI in `apps/prospector-review/`. The Python import package and CLI command are named `prospector`.
 **Status:** independent prototype. It is not affiliated with or endorsed by any investment firm. Do not use any firm's logo or branding.
 
 The root `CLAUDE.md` governs repo-wide conventions. If this spec conflicts with it, follow the root file and say so.
 
-Paths in this spec are relative to `agents/prospector/` unless they start with a top-level folder such as `apps/` or `deploy/`.
+Paths in this spec are relative to `agents/mna_prospector/` unless they start with a top-level folder such as `apps/` or `deploy/`.
 
 Build this one milestone at a time (section 14). Stop at the end of each milestone and report against its acceptance criteria.
 
@@ -51,7 +51,7 @@ Targets are starting assumptions. Report actual counts, not only percentages, be
 ## 2. Design principles
 
 1. **Deterministic by default.** Discovery, matching, gating rules, scoring and research priority are ordinary code.
-2. **One agent.** Only the investigator chooses its own next step. Verifying, grading, challenging and brief writing are single structured model calls. Do not add agents.
+2. **One agent, separate evaluator calls.** Only the investigator chooses its own next step. After retrieval, a separate `grade` LLM-as-judge call evaluates the verified evidence against the configured gates and rubric; it does not share the investigator's conversation history or private reasoning. Claim verification, grading, challenging and brief writing are bounded structured model calls, not additional agents. Do not add agents.
 3. **Evidence must support the claim, not merely exist.** Code checks that the quote is real. A separate model call checks that it supports the statement.
 4. **"Unknown" is a valid answer.** Missing evidence is never a pass, a fail or a zero grade.
 5. **The model grades, code scores.** Python computes totals, coverage, ranks and eligibility.
@@ -73,7 +73,7 @@ Targets are starting assumptions. Report actual counts, not only percentages, be
 | Settings and logging | `workflows_shared` (`Settings`, `get_logger`). Subclass `Settings` for Prospector-only values |
 | Models | Anthropic Python SDK, called only through `src/prospector/llm.py` |
 | Database | Postgres 16 in its own `prospector` schema, SQLAlchemy 2 with `psycopg` 3, Alembic |
-| Geodata | DuckDB reading Overture Maps Parquet |
+| Geodata | DuckDB reading Overture Maps Places GeoParquet, pinned to a recorded release and queried with the current `taxonomy` fields |
 | Fetching | `httpx` and `trafilatura`, with Playwright as fallback |
 | Matching and near-duplicates | `rapidfuzz` plus rules; model only for ambiguous pairs |
 | Review UI | A separate app, `apps/prospector-review/`: FastAPI, Jinja2, HTMX (no JavaScript build step) |
@@ -87,7 +87,7 @@ Discovery, resolution and screening are application steps, not ML pipelines, so 
 
 No vector database, message queue, cache server or second agent framework in v1.
 
-Default model roles, set in `config/models.yaml`:
+Default model roles, set in `config/models.yaml` (proposed defaults, not availability guarantees; validate them at implementation time):
 
 | Role | Model |
 |---|---|
@@ -95,7 +95,11 @@ Default model roles, set in `config/models.yaml`:
 | `investigate`, `verify`, `grade` | `claude-sonnet-5-6` |
 | `challenge`, `brief` | `claude-opus-5-6` |
 
-Before writing integration code, read the current docs for LangGraph persistence, Anthropic structured outputs and the Anthropic web search tool. Tool version strings and APIs change, so do not rely on memory. Pin the versions you use.
+Before writing integration code, read the current docs for LangGraph persistence, Anthropic structured outputs and the Anthropic web search tool. Tool version strings and APIs change, so do not rely on memory. Pin package versions in the project dependency constraints and record the selected API tool version/model IDs in config. At implementation time, verify model availability with Anthropic's Models API or current model docs; treat price entries as a dated snapshot and retain the official pricing URL. Relevant references: [LangGraph checkpointers](https://docs.langchain.com/oss/python/langgraph/checkpointers), [Anthropic structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs), [Anthropic web search](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool), [models](https://platform.claude.com/docs/en/models/overview), [pricing](https://platform.claude.com/docs/en/about-claude/pricing), and [Overture Places](https://docs.overturemaps.org/guides/places/).
+
+Anthropic structured JSON output and server-search citations are not a single reliable boundary: JSON output is incompatible with citation blocks, and newer-model output may stop with `schema_enforcement_failed` or omit useful array entries. Use Anthropic web search only to produce discovery leads. Fetch candidate source pages through Prospector's own guarded fetcher, then make separate structured model calls for verification, grading and other typed decisions. Validate `stop_reason`, required fields, nullable unknowns and array cardinality before using any response; malformed or incomplete responses fail closed and are recorded as failed calls, not silently coerced.
+
+Cost accounting must include both token charges and Anthropic server-tool charges. The web-search tool is billed per search request in addition to tokens, so record `server_tool_use.web_search_requests` from usage and multiply by the configured, dated search price. A model turn is not equivalent to one search. Each price record includes `as_of`, `source_url`, token-rate fields and applicable tool-rate fields; validate prices as fresh for 90 days by default, configurable through `pricing_review_days`. Refuse paid runs when a required price is unset or stale; do not make manual price editing the normal prerequisite for M1.
 
 ---
 
@@ -128,6 +132,8 @@ Before writing integration code, read the current docs for LangGraph persistence
 
 Steps 1 to 3 are batch jobs over Postgres. Steps 4 to 9 are one graph run per candidate, with bounded concurrency (default 4). Steps 4a, 4b and the follow-up are the same agent with different questions and budgets.
 
+**LLM-as-judge boundary:** once the candidate's research batch is complete (or a research stage stops), the `verify` step first screens and labels the evidence; then `grade` is invoked as a fresh model request using only the verified, current evidence pack, unresolved conflicts, campaign rubric and gate definitions. It does not receive the investigator's transcript, hidden reasoning, proposed grades or unsupported claims. This is a new model-call context, not a second LangGraph agent or a new candidate thread: the investigation and evaluator steps remain in the same resumable per-candidate graph run, while `llm.py` sends the judge request without prior conversation messages. The judge cites stored claim IDs; deterministic code checks every cited claim and applies all scoring, ownership, freshness, strength, coverage and recommendation rules. A separate `challenge` call later reviews the evidence and provisional scorecard for counterarguments; it does not replace the judge or directly set the final score.
+
 **Human review is a database queue, not a LangGraph `interrupt`.** A review may take weeks and nothing waits on it. Choosing "needs research" starts a new run seeded with the reviewer's question.
 
 ### Candidate status
@@ -152,7 +158,7 @@ Enforce transitions in one function and test them. A decision of "needs research
 ## 5. Repository layout
 
 ```
-agents/prospector/
+agents/mna_prospector/
   CLAUDE.md                  # Prospector-only rules; the root file still applies
   SPEC.md
   README.md
@@ -165,7 +171,7 @@ agents/prospector/
     models.yaml              # model per role, prices
     sources.yaml             # blocked domains, rate limits, franchise list
     focuses/boutique_wellness.yaml
-    geographies/miami_dade.yaml
+    geographies/florida.yaml
     geographies/boundaries/  # GeoJSON
     campaigns/v1.yaml
   src/prospector/
@@ -204,12 +210,12 @@ Keep these minimal and call them out in the pull request:
 
 | File | Change | When |
 |---|---|---|
-| Root `pyproject.toml`, `uv.lock` | Workspace member, `known-first-party` | M0, M5 |
+| Root `pyproject.toml`, `uv.lock` | Workspace member, `known-first-party` | M0 |
 | `.github/workflows/ci.yml` | Path filter, a `test-prospector` job, and **that job added to `ci-ok.needs`** so failures block merging | M0, M5 |
 | `deploy/docker-compose.yml` | Enable the commented-out Postgres service and volume; bind it to localhost | M0 |
 | `.env.example` | Prospector settings, with placeholders only | M0 |
-| `.dockerignore` | `agents/prospector/data` | M0 |
-| Root `Makefile` | `prospector-migrate` and `prospector-review` targets | M0, M5 |
+| `.dockerignore` | `agents/mna_prospector/data` | M0 |
+| Root `Makefile` | `prospector-migrate` in M0; `prospector-review` in M5 | M0, M5 |
 | `agents/README.md`, `docs/decisions/` | List the agent; one decision record per major choice, using the next free number | M0, M5 |
 
 Do not change `pipelines/`. Do not move code into `shared/` until a second project needs it, which includes `llm.py`.
@@ -236,7 +242,7 @@ Validate all config at startup with readable errors. Store a hash of the resolve
 version: 1
 name: v1
 focus: boutique_wellness
-geography: miami_dade
+geography: florida
 max_recommendations: 10
 max_investigations: 60
 ```
@@ -288,7 +294,7 @@ exclude:
   - online-only businesses
 
 discovery:
-  overture_categories: []   # fill from the current release in M2; user reviews
+  overture_taxonomy: []     # taxonomy.primary/hierarchy IDs, reviewed against the pinned release before M2
   search_templates:
     - "best new {term} {place}"
     - "{term} opening {place}"
@@ -307,10 +313,12 @@ gates:
     must_pass: true
   no_institutional_capital:
     kind: ownership
+    ownership_scope: capital
     question: Is there explicit evidence for or against institutional or strategic investors?
     must_pass: false
   control_feasible:
     kind: ownership
+    ownership_scope: control
     question: Is there explicit evidence that it is, or is not, independently owned?
     must_pass: false
 
@@ -375,27 +383,28 @@ triggers:                   # shown on the brief, never scored
 **Config rules**
 
 - Gate, dimension and question IDs are free text. Code loops over them and never names one.
-- Every focus must define at least two gates with `kind: ownership`, covering outside capital and independence. This keeps the strict ownership rules (section 9) in force for every sector.
+- Every focus must define at least two gates with `kind: ownership`, with machine-readable `ownership_scope: capital` and `ownership_scope: control` respectively. Validate that both scopes exist exactly once (or document an explicit future multi-gate extension). Gate IDs remain free text; code applies ownership constraints by `kind` and `ownership_scope`, never by a hard-coded gate name.
 - Weights must sum to 100. Every dimension must be served by at least one question and have five anchors.
 - **Low anchors must describe evidence, not silence.** "No sign of demand" is not a valid anchor, because it turns missing information into a grade.
 - Optional `policy_overrides` in a focus may only tighten policy.
 
-### 6.4 Geography: `config/geographies/miami_dade.yaml`
+### 6.4 Geography: `config/geographies/florida.yaml`
 
 ```yaml
 version: 1
-name: miami_dade
+name: florida
 country: US
 region: FL
-place_names: [Miami, Miami Beach, Coral Gables, Wynwood, Coconut Grove, Doral]
-bbox: {west: -80.88, south: 25.13, east: -80.11, north: 25.98}  # prefilter only
-boundary_file: boundaries/miami_dade.geojson
+place_names: [Miami, Fort Lauderdale, West Palm Beach, Tampa, St. Petersburg, Orlando, Jacksonville, Gainesville, Tallahassee, Pensacola, Sarasota, Naples, Fort Myers, Key West]  # search anchors, not an exhaustive municipality list
+bbox: {west: -87.64, south: 24.39, east: -80.03, north: 31.01}  # statewide prefilter only; exact boundary is authoritative
+boundary_file: boundaries/florida.geojson
+boundary_source: null          # select and document before M2: publisher, version/date, URL, and license
 registries: [fl_sunbiz]
 ```
 
 ### 6.5 The one limit on "configuration only"
 
-Every state publishes business registry data differently. Moving to another state works with config alone, but with `registries: []` there is no registry lookup, and briefs say so. Adding that state's registry later means one new adapter behind the `Registry` protocol, with no other code change. Overture, Form D, search and website research work across the US unchanged.
+Every state publishes business registry data differently. A campaign can change geography by config alone only when no new registry adapter is required. With `registries: []` there is no registry lookup, and briefs say so. Adding that state's registry later means one new adapter behind the `Registry` protocol, with no other code change. Overture, Form D, search and website research are intended to work across the US, subject to validating the geography boundary and source coverage.
 
 ---
 
@@ -403,10 +412,10 @@ Every state publishes business registry data differently. Moving to another stat
 
 | Source | Use | Notes |
 |---|---|---|
-| Overture Maps, places theme | Discovery | Permissive open licenses and storable. Licenses vary by source record, so keep the `sources` attribution. Inspect the current release's schema first; category fields have changed over time. |
+| Overture Maps, places theme | Discovery | Places are published under CDLA Permissive 2.0 or Apache 2.0 depending on source; retain the per-record `sources` attribution/license. Pin the release and inspect its schema. Current releases use `taxonomy.primary`, `taxonomy.hierarchy` and `basic_category`; the legacy `categories` field was removed in the September 2026 release. |
 | Web search | Discovery of new or missing brands; press, events, investors | Results are leads only. A claim must cite a page we fetched and stored. |
 | Florida Sunbiz bulk files | Legal entity, status, filing date, officers | Quarterly and daily fixed-width files from the state's Data Access Portal. No official API. Stream the quarterly files and never load one whole. |
-| SEC Form D data sets | Private capital raises | Quarterly ZIP files. For any request to sec.gov, declare a contact in the `User-Agent` and stay under 10 requests per second. |
+| SEC Form D data sets | Private capital raises | Quarterly ZIP files. For any request to sec.gov, use a truthful, configurable `User-Agent` containing an operator contact (email or URL) and stay under 10 requests per second. Do not invent a contact value; make the setting required before SEC requests are enabled. |
 | Company websites | Offer, locations, pricing, team, technology | Main source for the investigator. |
 
 Put web search behind a `SearchProvider` protocol with the Anthropic web search tool as the first implementation.
@@ -416,8 +425,8 @@ Put web search behind a `SearchProvider` protocol with the Anthropic web search 
 - Obey `robots.txt`. Identify the client honestly. At most 1 request per second per domain.
 - Refuse domains in `sources.yaml`, including Instagram, LinkedIn, Facebook, TikTok, Yelp and Google Maps. A profile URL may be stored but never fetched.
 - Never bypass a login, paywall, CAPTCHA or bot check. Record `blocked` and move on.
-- Block private, loopback and link-local addresses, including after redirects.
-- Try static HTML first. Use Playwright only when extracted text is under 500 characters.
+- Block private, loopback and link-local addresses, including after every redirect and DNS resolution; defend against DNS rebinding and validate every connection target. Apply the same restrictions to Playwright requests, subresources and downloads (prefer a network-restricted browser context). Redirects and retries remain subject to the per-domain rate limit and robots policy.
+- Try static HTML first. Use Playwright only when extracted text is under 500 characters, and only in a constrained context that enforces the same blocked-domain, SSRF, robots, rate-limit and size rules; do not allow browser subrequests to bypass fetch policy.
 - Cache by URL and content hash. Refetch after 14 days.
 
 ---
@@ -431,7 +440,7 @@ Use UUID keys and `created_at` everywhere.
 | Table | Key fields |
 |---|---|
 | `campaigns` | name, focus, geography, config_hash, resolved_config |
-| `places` | overture_id, release, name, address, lat, lon, category, website, socials, source_attribution |
+| `places` | overture_id (GERS ID when present), release, name, address, lat, lon, taxonomy_primary, taxonomy_hierarchy, basic_category, operating_status, confidence, website, socials, source_attribution |
 | `leads` | campaign_id, name, url, query, document_id |
 | `brands` | name, primary_domain |
 | `brand_places` | brand_id, place_id, match_method, confidence |
@@ -449,7 +458,7 @@ Use UUID keys and `created_at` everywhere.
 | `reviews` | candidate_id, run_id, decision, would_meet, already_known, reason_code, note, reviewed_at |
 | `comparisons` | campaign_id, brand_a_id, brand_b_id, choice, created_at |
 | `runs` | candidate_id, status, prompt_versions, started_at, ended_at, stop_reason, cost_usd |
-| `model_calls` | run_id, role, model, tokens in and out, cost_usd, latency_ms, cache_key |
+| `model_calls` | run_id, role, model, request_key (unique per exact logical request), status, response_json, tokens in and out, server-tool usage, cost_usd, latency_ms, cache_key |
 
 **Enumerations**
 
@@ -459,6 +468,10 @@ Use UUID keys and `created_at` everywhere.
 - `temporal_kind`: `event` (happened on a date and does not expire) or `state` (true as of a date and can go stale)
 
 **Privacy:** Sunbiz records contain addresses for individual officers, often home addresses. Drop them at parse time and never write them to the database or logs. Store only business-role information about people.
+
+**Paid-call idempotency:** LangGraph checkpointing is not an exactly-once guarantee for external effects. Before issuing a paid model or search request, persist a `model_calls` row keyed by a deterministic hash of the role, model, prompt version, normalized input and tool configuration. Persist the response, usage and charge before the graph advances. On resume, reuse a completed result for the same key. If the process dies after the provider may have completed a request but before a response is committed, mark the call `indeterminate`; do not automatically issue a duplicate paid request. Surface it for explicit retry or operator resolution, and account for any charge that can be confirmed. This is required for the M4 crash-recovery acceptance test.
+
+The LangGraph Postgres checkpointer is separate from application-domain tables, but both must be isolated under the `prospector` schema. Configure and test the checkpointer connection/search path and its setup routine so it does not create tables in `public`; retain separate migrations/ownership for application schema objects. Use `thread_id` values shorter than the backend's documented limit and stable per candidate/run.
 
 ---
 
@@ -538,8 +551,8 @@ Enforce this in code: ownership gates accept only `ownership_statement`, `invest
 
 Two channels feed one list:
 
-1. **Overture:** query the bounding box, confirm with the boundary, filter by the focus categories, keep open places.
-2. **Search leads:** run the focus `search_templates` within `max_searches`. This catches new or miscategorized brands. Extract names from fetched pages only.
+1. **Overture:** pin a dated release; query the bounding box as a prefilter, confirm points against the documented Florida boundary, filter using configured `taxonomy.primary`/`taxonomy.hierarchy` values, and retain only records whose current `operating_status` is compatible with the configured open-place policy. Preserve each record's source attribution/license, GERS ID when present, and confidence as a relative quality signal—not a calibrated probability. Do not query the removed legacy `categories` field.
+2. **Search leads:** run the focus `search_templates` across configured Florida search anchors within `max_searches`. Anchors are a prioritization strategy, not proof of statewide coverage; persist the anchor/channel for each query, report discovery and screening counts by anchor, and report recall against the independent Florida reference list. Extract names from fetched pages only.
 
 Record which channel found each candidate. Log counts at each filter. Re-running the same release creates no duplicates.
 
@@ -592,7 +605,7 @@ Run section 9 in this order: support check, freshness, origin groups, conflicts.
 
 ### 10.6 Grade
 
-For each gate, return `pass`, `fail` or `unknown` with claim IDs. For each dimension, return an anchored grade of 0 to 4 or null, with claim IDs and one sentence of rationale. Code then enforces:
+This is the explicit LLM-as-judge step, called after evidence verification for each candidate. Make a fresh structured model request with the configured rubric and only verified, current claims, relevant source excerpts/metadata, and unresolved conflicts. Do not send the investigator's conversation history, internal reasoning, unverified claims or suggested answer. The judge evaluates each configured gate as `pass`, `fail` or `unknown` and each configured dimension with an anchored grade of 0 to 4 or null, cited claim IDs, and a concise rationale. Missing or insufficient evidence must yield `unknown`/null, never an inferred grade. Code then validates citations and enforces:
 
 - A `pass` or `fail` needs a supported, current claim. Otherwise it becomes `unknown`.
 - Ownership gates follow section 9.5.
@@ -693,7 +706,7 @@ Pages:
 
 - **Queue:** recommended briefs with fit, coverage, range, weak share, unknown gates and triggers. Tabs for every other status, with reasons.
 - **Brief:** the one-pager. Clicking a citation shows the quote, who asserted it, its date, support result and link. Unknown and weak items use text labels, not color alone.
-- **Compare:** two brands side by side, "Which is more us?" Store the choice. v1 only reports how often rankings agree.
+- **Compare:** two brands side by side, "Which is more us?" Store the choice. Defer ranking-agreement analytics until enough independently labelled comparisons exist; do not make that metric an M5 acceptance requirement.
 
 A decision needs one of `pursue`, `watch`, `pass` or `needs_research`; yes or no on "would take a meeting"; yes or no on "already knew this brand"; and a reason code. Reason codes: `brand_not_special`, `too_small`, `too_big`, `ownership`, `focus_mismatch`, `not_scalable`, `bad_data`, `other`.
 
@@ -704,7 +717,7 @@ It binds to localhost and has no authentication in v1. State that in the README.
 ## 12. Model calls, cost and security
 
 - `llm.py` handles structured output validation, retries with backoff, prompt versioning, caching, and token and cost logging. No other module imports the Anthropic SDK.
-- Read prices from `config/models.yaml`. Leave them blank with a link to the official pricing page, and refuse to start a paid run until the user fills them in.
+- Read prices from `config/models.yaml`, with an `as_of` date and official pricing URL. Paid runs fail closed if a required price is missing or past its configured review age. Include per-model input/output token rates, applicable cache rates, and server-tool search charges; update them from current official pricing rather than requiring ad hoc manual edits before M1.
 - `--max-cost` is required on any command that makes paid calls. Stop cleanly on reaching it.
 - `--dry-run` prints the number of brands and an estimated cost.
 - Report spend by outcome, so money spent on rejected brands is visible.
@@ -757,11 +770,17 @@ Build a thin end-to-end slice first, then widen it.
 
 Each milestone is one or more small pull requests from feature branches into `develop`. Never push to `develop` or `master` directly. Every milestone also requires `make lint`, `make test` and the `ci-ok` check to pass. The user merges.
 
-**M0. Scaffold.** Workspace member, layered config with validation, migrations, `llm.py` with a fake client, scoring function, CI job, Postgres service. Split into two pull requests: workspace, CI and deploy wiring first, then config and scoring.
-*Done when:* `make setup`, `make lint` and `make test` pass from a clean clone; existing `shared` and `pipelines` tests still pass; a deliberately failing Prospector test makes `ci-ok` fail (try it on the branch, then remove it); config and scoring tests pass; bad config fails with a readable error.
+**M0. Scaffold.** Split into two pull requests:
 
-**M1. One brand, end to end: quality checkpoint.** `prospector run-one --campaign v1 --url <site> --max-cost 3` fetches a few pages in a fixed order (no agent yet), then records, verifies, grades, scores, challenges and prints a brief. It includes the evidence rules in section 9. Allow a flag to force a brief even if the brand is not recommended.
-*Done when:* the evidence, ownership and early-stop tests pass; one real brand produces a brief; and one known-disqualified brand stops early without one.
+1. **Workspace, CI and deploy wiring:** register the installable `agents/mna_prospector/` project in the root uv workspace, add its path-filtered CI test job and include that job in `ci-ok.needs`, and enable local Postgres in Compose. Include only the minimal package metadata and test scaffold needed for the workspace and CI job to run.
+2. **Config and scoring foundation:** implement layered config loading and validation, a pure scoring function with the worked-example tests, a model-client protocol plus fake client (no live API adapter), and minimal Alembic configuration plus one smoke-test migration. Add the root `prospector-migrate` target. Do not build the full section 8 schema, networking, discovery or the review app in M0.
+
+The Prospector CI job runs tests without network/API credentials, starts a Postgres service for database-marked tests, sets `TEST_DATABASE_URL`, and fails if any test marked `postgres` is skipped in CI. CI path filtering includes Prospector changes, its `workflows_shared` dependency, and root workspace/lockfile/CI changes.
+
+*Done when:* from a clean clone, `make setup`, `make lint` and `make test` pass; existing `shared` and `pipelines` tests still pass; a deliberately failing Prospector test makes `ci-ok` fail on the branch (then remove it); config and scoring tests pass; bad config fails with a readable error; the initial migration upgrades and downgrades against the CI Postgres service. No real API key or live call is needed.
+
+**M1. One brand, end to end: quality checkpoint.** `prospector run-one --campaign v1 --url <site> --max-cost 3` fetches a few pages in a fixed order (no investigator agent yet), then records and verifies claims, invokes the isolated `grade` LLM-as-judge request, scores in code, invokes the `challenge` call where eligible, and prints a brief. It includes the evidence rules in section 9. Allow a flag to force a brief even if the brand is not recommended.
+*Done when:* the evidence, ownership and early-stop tests pass; tests prove the judge receives only the verified evidence pack/rubric and not investigator transcript or unsupported claims; one real brand produces a brief whose grades can be reviewed against the evidence; and one known-disqualified brand stops early without one.
 
 > **STOP. Leave the M1 pull request open, and do not start M2, until the user approves the brief in writing.** Record the answers in `data/checkpoints/m1.md`, and put only the outcome and rule changes in the pull request:
 > 1. Is every claim supported when you open its source?
@@ -773,7 +792,7 @@ Each milestone is one or more small pull requests from feature branches into `de
 > Any "no" on the substance of 1, 3, 4 or 5, or "yes" on 2, means revise the rubric, prompts or rules and repeat M1.
 
 **M2. Discovery and resolution.** Both discovery channels, normalization, matching, franchise list, screening.
-*Done when:* a run produces a county-wide list; a re-run adds no duplicates; the portability test passes through screening; recall is reported against the user's list, or marked not run.
+*Done when:* a run produces a deduplicated Florida-wide candidate set within the configured release/search/investigation limits; a re-run adds no duplicates; discovery and screening counts are reported by search anchor/channel; the portability test passes through screening; recall is reported against the user's Florida reference list, or marked not run. Do not describe bounded results as an exhaustive statewide list.
 
 **M3. Ownership data.** Registry protocol, Sunbiz adapter, Form D ingest, lookups, entity linking.
 *Done when:* parsers match official samples; no officer address is stored; registry and Form D data never move an ownership gate without explicit evidence.
@@ -781,8 +800,8 @@ Each milestone is one or more small pull requests from feature branches into `de
 **M4. Investigator.** Replace the fixed fetch order with the staged agent, question priority, budgets, follow-up and tech stack detection.
 *Done when:* a process killed mid-run resumes without repeating completed paid calls; all limits and the injection test pass; the full portability test passes; the M1 brand re-run by the agent gives a brief the user judges at least as good.
 
-**M5. Review UI.** `apps/prospector-review/` with queue, brief and compare pages, the database contract, its own CI job in `ci-ok.needs`, and a compose service.
-*Done when:* the app imports nothing from `prospector`; contract tests pass on both sides; a reviewer can work through 10 briefs without the CLI, unknowns and weak evidence are visible without clicking, and decisions persist.
+**M5. Review UI.** `apps/prospector-review/` with queue, brief and basic pairwise compare pages, the database contract, its own CI job in `ci-ok.needs`, and a compose service. Ranking-agreement analytics are deferred until labelled data supports a useful measure.
+*Done when:* the app imports nothing from `prospector`; contract tests pass on both sides; a reviewer can work through 10 briefs without the CLI, unknowns and weak evidence are visible without clicking, and decisions persist. Pairwise comparison choices persist; no ranking-agreement metric is required.
 
 **M6. Demo run.** Pilot 10 candidates, check quality and cost with the user, then investigate up to 60. Produce up to 10 briefs plus 3 instructive rejections, eval results a Dockerfile, and a README covering setup, architecture, how to add a focus or geography, results and known limits.
 *Done when:* every section 1 measure has an actual number or an explicit "not measured".
@@ -795,7 +814,7 @@ Proceed with these unless the user says otherwise:
 
 | Decision | Default |
 |---|---|
-| v1 campaign | Boutique wellness, Miami-Dade |
+| v1 campaign | Boutique wellness, Florida statewide, bounded by configured run and cost limits |
 | Unknown ownership | Does not block a recommendation; shown prominently and asked first |
 | Company's own ownership statement | Can pass a gate, labelled "company statement only" |
 | Recommendation bar | 75% coverage and a fit floor of 50; revisit the floor at M1 |

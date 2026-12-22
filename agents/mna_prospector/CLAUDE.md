@@ -2,11 +2,11 @@
 
 These rules add to the root `CLAUDE.md`, which still applies.
 
-A configurable, evidence-driven acquisition research system. It finds exceptional, overlooked businesses that fit an investment focus and produces decision-ready briefs for human review. `agents/prospector/SPEC.md` is the source of truth for this project. Read the relevant section before starting any task.
+A configurable, evidence-driven acquisition research system. It finds exceptional, overlooked businesses that fit an investment focus and produces decision-ready briefs for human review. `agents/mna_prospector/SPEC.md` is the source of truth for this project. Read the relevant section before starting any task.
 
 ## How to work
 
-- Build one milestone at a time (`SPEC.md` section 14). Plan first, then implement, then stop and report against each acceptance criterion.
+- Build one milestone at a time (`SPEC.md` section 14). Plan first, then implement, then stop and report against each acceptance criterion. The repository path is `agents/mna_prospector/`; the import package and CLI command remain `prospector`.
 - M1 is a quality checkpoint. Leave its pull request open and do not start M2 until the user approves the brief in writing.
 - If the spec is wrong, ambiguous or conflicts with current library docs, say so and propose a change. Do not silently deviate.
 - Check current docs before using LangGraph, the Anthropic API or an external dataset. Do not guess schemas or version strings.
@@ -21,7 +21,7 @@ A configurable, evidence-driven acquisition research system. It finds exceptiona
 make setup && make lint && make test                  # required before calling any task done
 docker compose -f deploy/docker-compose.yml up -d postgres
 make prospector-migrate
-uv run pytest agents/prospector
+uv run pytest agents/mna_prospector
 uv run prospector --help
 ```
 

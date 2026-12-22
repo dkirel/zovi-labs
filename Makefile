@@ -1,4 +1,4 @@
-.PHONY: setup lint fmt test forecast-daily forecast-m5 forecast-monthly forecast-tourism forecast-food-demand
+.PHONY: setup lint fmt test prospector-migrate forecast-daily forecast-m5 forecast-monthly forecast-tourism forecast-food-demand
 
 PIPELINES := pipelines
 USE_FEATURES ?= true
@@ -29,6 +29,9 @@ fmt: ## Format and auto-fix lint issues
 
 test: ## Run all tests
 	uv run pytest
+
+prospector-migrate: ## Upgrade the Prospector application schema to the latest revision
+	uv run alembic -c agents/mna_prospector/alembic.ini upgrade head
 
 forecast-daily: ## Synthetic daily data (USE_FEATURES=false: univariate; SKIP_PREP=true: reuse raw data)
 	$(KEDRO_RUN) --params "dataset=synthetic,frequency=daily,use_features=$(USE_FEATURES),$(RUN_FLAGS)"

@@ -11,3 +11,5 @@ Design notes and decisions.
 ## Decisions
 
 - [0001: Forecast backend protocol and forecast contract](decisions/0001-forecast-backend-and-contract.md)
+- [0002: Hierarchy and reconciliation](decisions/0002-hierarchy-and-reconciliation.md)
+- [0003: Prospector milestone boundaries and data isolation](decisions/0003-prospector-milestone-boundaries.md)

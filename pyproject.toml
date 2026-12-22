@@ -8,7 +8,7 @@
 #   - App:              "apps/<name>"
 # Each member needs its own pyproject.toml. Then run `make setup` and add a
 # path filter for it in .github/workflows/ci.yml.
-members = ["shared", "pipelines"]
+members = ["shared", "pipelines", "agents/mna_prospector"]
 
 [dependency-groups]
 dev = [
@@ -45,7 +45,7 @@ select = [
 extend-ignore-names = ["X", "X_*"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["workflows_shared", "ml_pipelines"]
+known-first-party = ["workflows_shared", "ml_pipelines", "prospector"]
 
 # ---------------------------------------------------------------- pyright
 [tool.pyright]
@@ -60,3 +60,4 @@ exclude = ["**/.venv", "**/__pycache__", "**/data", "**/mlruns"]
 [tool.pytest.ini_options]
 testpaths = ["shared", "pipelines", "agents", "apps"]
 addopts = "--import-mode=importlib"
+markers = ["postgres: requires a PostgreSQL test database"]
