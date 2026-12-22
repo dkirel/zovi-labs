@@ -10,7 +10,13 @@ import pandas as pd
 from matplotlib.figure import Figure
 
 from ml_pipelines.forecasting import plotting
-from ml_pipelines.forecasting.columns import HIER_LEVEL, ID, MODEL, RECONCILIATION_METHOD
+from ml_pipelines.forecasting.columns import (
+    CUTOFF,
+    HIER_LEVEL,
+    ID,
+    MODEL,
+    RECONCILIATION_METHOD,
+)
 from ml_pipelines.forecasting.config import ALL_LEVELS, NO_RECONCILIATION, RunConfig
 
 logger = logging.getLogger(__name__)
@@ -200,5 +206,65 @@ def plot_forecasts(
             title=f"{uid} ({run.dataset}, {run.frequency.name}, {run.features_tag}{suffix})",
             history_tail=int(cfg.get("history_tail", 120)),
             band_levels=run.output.interval_levels,
+        )
+    return figures
+
+
+def plot_backtest_forecasts(
+    history: pd.DataFrame,
+    backtest_forecasts: pd.DataFrame,
+    leaderboard: pd.DataFrame,
+    reconciled_backtests: pd.DataFrame,
+    reconciliation_leaderboard: pd.DataFrame,
+    parameters: dict[str, Any],
+) -> dict[str, Figure]:
+    """Plot sampled champion forecasts against actuals for each rolling-origin backtest window."""
+    run = RunConfig.from_params(parameters)
+    cfg = parameters.get("reporting") or {}
+    if backtest_forecasts.empty:
+        return {}
+
+    champions = leaderboard.loc[leaderboard["is_champion"], [ID, MODEL]]
+    forecasts = backtest_forecasts.merge(champions, on=[ID, MODEL], how="inner")
+    selected_rows = (
+        reconciliation_leaderboard.loc[
+            reconciliation_leaderboard["is_selected"], RECONCILIATION_METHOD
+        ]
+        if {"is_selected", RECONCILIATION_METHOD} <= set(reconciliation_leaderboard.columns)
+        else pd.Series(dtype=str)
+    )
+    selected_method = str(selected_rows.iloc[0]) if len(selected_rows) else NO_RECONCILIATION
+    if selected_method != NO_RECONCILIATION and not reconciled_backtests.empty:
+        reconciled = reconciled_backtests.loc[
+            reconciled_backtests[RECONCILIATION_METHOD] == selected_method
+        ]
+        if not reconciled.empty:
+            forecasts = reconciled
+
+    levels = forecasts.drop_duplicates(ID).set_index(ID)[HIER_LEVEL]
+    rng = np.random.default_rng(int(cfg.get("plot_seed", 42)))
+    size = int(cfg.get("plot_sample_size", 6))
+    explicit = [uid for uid in cfg.get("plot_series", []) if uid in set(forecasts[ID])]
+    sample = list(explicit)
+    for _, ids in forecasts.groupby(HIER_LEVEL)[ID].unique().sort_index().items():
+        remaining = sorted(uid for uid in ids if uid not in explicit)
+        n = min(size, len(remaining))
+        if n:
+            sample.extend(sorted(rng.choice(remaining, size=n, replace=False).tolist()))
+
+    figures: dict[str, Figure] = {}
+    for uid in sample:
+        rows = forecasts.loc[forecasts[ID] == uid].sort_values([CUTOFF, "ds"])
+        if rows.empty:
+            continue
+        level = str(levels.get(uid, ""))
+        name = plotting.safe_name(uid)
+        if run.hierarchy.enabled:
+            name = f"{plotting.safe_name(level)}__{name}"
+        figures[f"{name}.png"] = plotting.backtest_plot(
+            history.loc[history[ID] == uid],
+            rows,
+            title=f"{uid} ({run.dataset}, {run.frequency.name}) rolling backtests",
+            period_origin=pd.Timestamp("2013-01-07") if run.dataset == "food_demand" else None,
         )
     return figures
