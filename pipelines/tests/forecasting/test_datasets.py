@@ -1,3 +1,4 @@
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -340,9 +341,14 @@ def test_food_demand_holdout_zero_and_top_volume_selection() -> None:
         FoodDemandConfig(holdout_periods=1).resolve_holdout(2)
 
 
-def test_food_demand_fills_missing_weeks_in_future_features() -> None:
+def test_food_demand_fills_missing_weeks_in_future_features(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="ml_pipelines.forecasting.datasets.food_demand")
     train, test, meals, centers = _food_demand_frames()
-    test = test.loc[~((test["week"] == 8) & (test["center_id"] == 11) & (test["meal_id"] == 1885))]
+    train = train.loc[
+        ~((train["week"] == 6) & (train["center_id"] == 11) & (train["meal_id"] == 1885))
+    ]
 
     data = prepare_food_demand(
         train, test, meals, centers, FoodDemandConfig(selection="all"), horizon=2
@@ -350,10 +356,11 @@ def test_food_demand_fills_missing_weeks_in_future_features() -> None:
 
     missing_week = data.features.loc[
         (data.features["unique_id"] == "56/11/1885")
-        & (data.features["ds"] == pd.Timestamp("2013-02-25"))
+        & (data.features["ds"] == pd.Timestamp("2013-02-11"))
     ].iloc[0]
-    assert missing_week["checkout_price"] == 20.0
-    assert missing_week["base_price"] == 21.0
+    assert missing_week["checkout_price"] == 15.0
+    assert missing_week["base_price"] == 12.0
     assert missing_week["emailer_for_promotion"] == 0.0
     assert missing_week["homepage_featured"] == 0.0
     assert missing_week["op_area"] == 3.7
+    assert "forecast horizon: 1 rows/1 series" in caplog.text

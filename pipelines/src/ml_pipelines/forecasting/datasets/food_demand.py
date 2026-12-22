@@ -8,6 +8,7 @@ come from rolling-origin backtests.
 
 from __future__ import annotations
 
+import logging
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -28,6 +29,8 @@ FOOD_DEMAND_FEATURES = [
     "homepage_featured",
     "op_area",
 ]
+
+logger = logging.getLogger(__name__)
 
 
 class FoodDemandConfig(BaseModel):
@@ -169,6 +172,22 @@ def prepare_food_demand(
     features = feature_grid.merge(
         observed_features, on=["unique_id", "week"], how="left", validate="one_to_one"
     ).sort_values(["unique_id", "week"], ignore_index=True)
+    incomplete = features[FOOD_DEMAND_FEATURES].isna().any(axis="columns")
+    forecast_start_week = target_end_week + 1
+    forecast_end_week = forecast_start_week + horizon - 1
+    history_gaps = incomplete & (features["week"] <= target_end_week)
+    horizon_gaps = incomplete & features["week"].between(forecast_start_week, forecast_end_week)
+    if incomplete.any():
+        logger.info(
+            "Filling %d missing food-demand feature rows across %d series "
+            "(history: %d rows/%d series; forecast horizon: %d rows/%d series)",
+            int(incomplete.sum()),
+            int(features.loc[incomplete, "unique_id"].nunique()),
+            int(history_gaps.sum()),
+            int(features.loc[history_gaps, "unique_id"].nunique()),
+            int(horizon_gaps.sum()),
+            int(features.loc[horizon_gaps, "unique_id"].nunique()),
+        )
     carry_forward = ["checkout_price", "base_price", "op_area"]
     features[carry_forward] = features.groupby("unique_id")[carry_forward].ffill()
     features[["emailer_for_promotion", "homepage_featured"]] = features[
