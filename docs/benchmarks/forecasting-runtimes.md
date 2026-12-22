@@ -40,6 +40,7 @@ count.
 | 2026-12-21 | `628c453` | `local-win-8c` | `kedro run -p forecasting --params "dataset=synthetic,frequency=daily,use_features=true,hierarchy.enabled=true"` | 24 synthetic → 39 nodes | 7 | **94.2 s** | Full run, features and hierarchy enabled; MinTraceOLS selected |
 | 2026-12-21 | working tree | `local-win-8c` | `kedro run -p forecasting --params "dataset=food_demand,frequency=weekly,use_features=true,datasets.food_demand.n_centers=2,datasets.food_demand.n_meals=2,hierarchy.enabled=true,compute.n_jobs=1"` | 4 bottom series → 8 nodes | 4 | **21.7 s** | Kaggle Food Demand; 2 centers × 2 meals, 10-week holdout; MinTraceShrink selected (MASE 0.427) |
 | 2026-12-21 | working tree | `local-win-8c` | same Food Demand subset (includes backtest comparison plots) | 4 bottom series → 8 nodes | 4 | **44.4 s** | Rerun after adding historical actual-vs-forecast charts; MinTraceShrink selected (MASE 0.427) |
+| 2026-12-21 | review-fixes working tree | `local-win-8c` | `kedro run -p forecasting --params "dataset=food_demand,frequency=weekly,use_features=true,hierarchy.enabled=true"` | 100 bottom series → 113 nodes | 4 | **95.8 s** | Default 10×10 Kaggle subset; cached CSVs; run succeeded, BottomUp selected (MASE 0.543, +0.9% vs none) |
 
 ### Per-node breakdown: `make forecast-m5` (features), `52dbb44`, `ccr-4c`
 

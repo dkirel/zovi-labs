@@ -265,6 +265,7 @@ def plot_backtest_forecasts(
             history.loc[history[ID] == uid],
             rows,
             title=f"{uid} ({run.dataset}, {run.frequency.name}) rolling backtests",
+            history_tail=int(cfg.get("history_tail", 120)),
             period_origin=pd.Timestamp("2013-01-07") if run.dataset == "food_demand" else None,
         )
     return figures

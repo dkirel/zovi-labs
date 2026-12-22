@@ -200,3 +200,9 @@ def test_loader_params_apply_frequency_overrides(make_params_fn: Any) -> None:
     assert "source_frequency" not in loader and "frequency_overrides" not in loader
     daily = make_params_fn()
     assert loader_params(daily, RunConfig.from_params(daily))["n_periods"] == 120
+
+    weekly_synthetic = make_params_fn(frequency="weekly")
+    weekly_synthetic_loader = loader_params(
+        weekly_synthetic, RunConfig.from_params(weekly_synthetic)
+    )
+    assert weekly_synthetic_loader["n_periods"] == 1500

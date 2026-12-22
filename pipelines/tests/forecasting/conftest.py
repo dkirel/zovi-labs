@@ -128,7 +128,10 @@ def make_params(*, hierarchical: bool = False, **overrides: Any) -> dict[str, An
     params["datasets"]["synthetic"] = {
         **params["datasets"]["synthetic"],
         **synthetic,
-        "frequency_overrides": {"monthly": {"n_periods": 1000}},
+        "frequency_overrides": {
+            **params["datasets"]["synthetic"].get("frequency_overrides", {}),
+            "monthly": {"n_periods": 1000},
+        },
     }
     params["hierarchy"]["enabled"] = hierarchical
     params["reporting"]["plot_sample_size"] = 2

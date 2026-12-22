@@ -338,3 +338,22 @@ def test_food_demand_holdout_zero_and_top_volume_selection() -> None:
     assert FoodDemandConfig(holdout_periods=0).resolve_holdout(10) == 0
     with pytest.raises(ValueError, match="shorter than the forecast horizon"):
         FoodDemandConfig(holdout_periods=1).resolve_holdout(2)
+
+
+def test_food_demand_fills_missing_weeks_in_future_features() -> None:
+    train, test, meals, centers = _food_demand_frames()
+    test = test.loc[~((test["week"] == 8) & (test["center_id"] == 11) & (test["meal_id"] == 1885))]
+
+    data = prepare_food_demand(
+        train, test, meals, centers, FoodDemandConfig(selection="all"), horizon=2
+    )
+
+    missing_week = data.features.loc[
+        (data.features["unique_id"] == "56/11/1885")
+        & (data.features["ds"] == pd.Timestamp("2013-02-25"))
+    ].iloc[0]
+    assert missing_week["checkout_price"] == 20.0
+    assert missing_week["base_price"] == 21.0
+    assert missing_week["emailer_for_promotion"] == 0.0
+    assert missing_week["homepage_featured"] == 0.0
+    assert missing_week["op_area"] == 3.7
