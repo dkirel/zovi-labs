@@ -1,9 +1,11 @@
 """Campaign configuration validation tests."""
 
+import shutil
 from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 from pydantic import ValidationError
 
 from prospector.config import (
@@ -64,6 +66,20 @@ def test_focus_rejects_dimensions_without_questions() -> None:
         FocusConfig.model_validate(focus)
 
 
+def test_focus_rejects_gates_without_questions() -> None:
+    focus = _focus_dict()
+    focus["questions"][0]["serves"] = ["capital"]
+    with pytest.raises(ValidationError, match="served by a question; missing: control"):
+        FocusConfig.model_validate(focus)
+
+
+def test_focus_rejects_questions_serving_unknown_ids() -> None:
+    focus = _focus_dict()
+    focus["questions"][0]["serves"].append("captial")
+    with pytest.raises(ValidationError, match="unknown gates or dimensions: captial"):
+        FocusConfig.model_validate(focus)
+
+
 def test_focus_rejects_low_anchors_based_on_missing_evidence() -> None:
     focus = _focus_dict()
     focus["dimensions"]["demand"]["anchors"][0] = "No evidence of demand"
@@ -95,6 +111,50 @@ def test_focus_policy_override_cannot_lower_global_floor() -> None:
     )
     with pytest.raises(ValueError, match="cannot lower recommendation.min_coverage"):
         _validate_policy_tightening(focus, policy)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "expected"),
+    [
+        ({"min_coverage": 0.9, "min_fit_floor": 70}, (0.9, 70)),
+        ({"min_fit_floor": 70}, (0.75, 70)),
+    ],
+)
+def test_tighter_focus_override_changes_effective_policy(
+    tmp_path: Path, overrides: dict[str, float], expected: tuple[float, float]
+) -> None:
+    root = tmp_path / "config"
+    shutil.copytree(CONFIG_DIR, root)
+    focus_path = root / "focuses" / "boutique_wellness.yaml"
+    focus = yaml.safe_load(focus_path.read_text(encoding="utf-8"))
+    focus["policy_overrides"] = {"recommendation": overrides}
+    focus_path.write_text(yaml.safe_dump(focus), encoding="utf-8")
+
+    recommendation = load_config("v1", root).policy.recommendation
+
+    assert (recommendation.min_coverage, recommendation.min_fit_floor) == expected
+
+
+def test_config_dir_is_read_from_dotenv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "custom"
+    shutil.copytree(CONFIG_DIR, root)
+    campaign_path = root / "campaigns" / "v1.yaml"
+    campaign_path.rename(root / "campaigns" / "custom.yaml")
+    campaign = yaml.safe_load((root / "campaigns" / "custom.yaml").read_text(encoding="utf-8"))
+    campaign["name"] = "custom"
+    (root / "campaigns" / "custom.yaml").write_text(yaml.safe_dump(campaign), encoding="utf-8")
+    (tmp_path / ".env").write_text(f"PROSPECTOR_CONFIG_DIR={root}\n", encoding="utf-8")
+    monkeypatch.delenv("PROSPECTOR_CONFIG_DIR", raising=False)
+    monkeypatch.chdir(tmp_path)
+
+    assert load_config("custom").campaign.name == "custom"
+
+
+def test_empty_config_dir_uses_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PROSPECTOR_CONFIG_DIR", "")
+    monkeypatch.chdir(tmp_path)
+
+    assert load_config("v1").campaign.name == "v1"
 
 
 def _focus_dict() -> dict[str, Any]:
@@ -131,6 +191,7 @@ def _focus_dict() -> dict[str, Any]:
             for dimension, weight in (("demand", 60), ("community", 40))
         },
         "questions": [
+            {"id": "ownership", "serves": ["capital", "control"], "ask": "Who owns it?"},
             {"id": "demand", "serves": ["demand"], "ask": "Demand?"},
             {"id": "community", "serves": ["community"], "ask": "Community?"},
         ],

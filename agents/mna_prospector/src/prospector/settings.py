@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import SettingsConfigDict
 
 from workflows_shared.settings import Settings
@@ -33,3 +33,9 @@ class ProspectorSettings(Settings):
     operator_contact: str | None = Field(
         default=None, validation_alias="PROSPECTOR_OPERATOR_CONTACT"
     )
+
+    @field_validator("config_dir", mode="before")
+    @classmethod
+    def empty_config_dir_is_unset(cls, value: object) -> object:
+        """Treat `PROSPECTOR_CONFIG_DIR=` as unset; `Path("")` would mean the current directory."""
+        return None if value == "" else value

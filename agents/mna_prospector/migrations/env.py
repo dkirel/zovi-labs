@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import sys
 from logging.config import fileConfig
 from pathlib import Path
@@ -27,12 +26,8 @@ target_metadata = None
 
 
 def _database_url() -> str:
-    url = (
-        os.environ.get("DATABASE_URL")
-        or os.environ.get("TEST_DATABASE_URL")
-        or get_settings().database_url
-        or config.get_main_option("sqlalchemy.url")
-    )
+    """Prefer a URL set by the caller (as tests do), then DATABASE_URL from the env or `.env`."""
+    url = config.get_main_option("sqlalchemy.url") or get_settings().database_url
     if not url:
         raise RuntimeError("DATABASE_URL is required to run Prospector migrations")
     parsed = make_url(url)

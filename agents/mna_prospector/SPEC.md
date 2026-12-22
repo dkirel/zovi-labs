@@ -384,7 +384,7 @@ triggers:                   # shown on the brief, never scored
 
 - Gate, dimension and question IDs are free text. Code loops over them and never names one.
 - Every focus must define at least two gates with `kind: ownership`, with machine-readable `ownership_scope: capital` and `ownership_scope: control` respectively. Validate that both scopes exist exactly once (or document an explicit future multi-gate extension). Gate IDs remain free text; code applies ownership constraints by `kind` and `ownership_scope`, never by a hard-coded gate name.
-- Weights must sum to 100. Every dimension must be served by at least one question and have five anchors.
+- Weights must sum to 100. Every dimension must have five anchors. Every gate and dimension must be served by at least one question, and questions may only serve configured gates and dimensions.
 - **Low anchors must describe evidence, not silence.** "No sign of demand" is not a valid anchor, because it turns missing information into a grade.
 - Optional `policy_overrides` in a focus may only tighten policy.
 

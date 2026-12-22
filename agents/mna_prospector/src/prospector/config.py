@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from datetime import date
 from pathlib import Path
 from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from prospector.settings import ProspectorSettings
 
 DEFAULT_CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
 
@@ -153,16 +154,16 @@ class FocusConfig(StrictModel):
         total_weight = sum(dimension.weight for dimension in self.dimensions.values())
         if abs(total_weight - 100) > 1e-8:
             raise ValueError(f"dimension weights must sum to 100 (got {total_weight:g})")
-        served_dimensions = {
-            dimension_id
-            for question in self.questions
-            for dimension_id in question.serves
-            if dimension_id in self.dimensions
-        }
-        missing = sorted(set(self.dimensions) - served_dimensions)
+        targets = set(self.gates) | set(self.dimensions)
+        served = {target for question in self.questions for target in question.serves}
+        unknown = sorted(served - targets)
+        if unknown:
+            raise ValueError(f"questions serve unknown gates or dimensions: {', '.join(unknown)}")
+        missing = sorted(targets - served)
         if missing:
             raise ValueError(
-                f"every dimension must be served by a question; missing: {', '.join(missing)}"
+                "every gate and dimension must be served by a question; "
+                f"missing: {', '.join(missing)}"
             )
         return self
 
@@ -246,8 +247,11 @@ def _read_yaml(path: Path) -> dict[str, Any]:
 
 
 def load_config(campaign_name: str, config_dir: Path | None = None) -> ResolvedConfig:
-    """Load and validate one campaign and its referenced configuration files."""
-    root = config_dir or Path(os.environ.get("PROSPECTOR_CONFIG_DIR", DEFAULT_CONFIG_DIR))
+    """Load and validate one campaign and its referenced configuration files.
+
+    The returned policy is the effective one, with any focus overrides applied.
+    """
+    root = config_dir or ProspectorSettings().config_dir or DEFAULT_CONFIG_DIR
     campaign_data = CampaignConfig.model_validate(
         _read_yaml(root / "campaigns" / f"{campaign_name}.yaml")
     )
@@ -265,6 +269,7 @@ def load_config(campaign_name: str, config_dir: Path | None = None) -> ResolvedC
     policy_data = PolicyConfig.model_validate(_read_yaml(root / "policy.yaml"))
     models_data = ModelConfig.model_validate(_read_yaml(root / "models.yaml"))
     _validate_policy_tightening(focus_data, policy_data)
+    policy_data = _apply_policy_overrides(focus_data, policy_data)
 
     canonical = {
         "campaign": campaign_data.model_dump(mode="json"),
@@ -284,6 +289,17 @@ def load_config(campaign_name: str, config_dir: Path | None = None) -> ResolvedC
         models=models_data,
         config_hash=digest,
     )
+
+
+def _apply_policy_overrides(focus: FocusConfig, policy: PolicyConfig) -> PolicyConfig:
+    """Return the policy with the focus's already validated overrides merged in."""
+    overrides = focus.policy_overrides
+    if overrides is None or overrides.recommendation is None:
+        return policy
+    recommendation = policy.recommendation.model_copy(
+        update=overrides.recommendation.model_dump(exclude_none=True)
+    )
+    return policy.model_copy(update={"recommendation": recommendation})
 
 
 def _validate_policy_tightening(focus: FocusConfig, policy: PolicyConfig) -> None:
