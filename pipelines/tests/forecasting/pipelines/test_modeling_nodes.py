@@ -2,6 +2,7 @@
 
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pytest
 from matplotlib.figure import Figure
@@ -151,7 +152,8 @@ def test_reporting_nodes(
         pd.DataFrame(),
         {**node_params, "reporting": {"history_tail": 2, "plot_sample_size": 2}},
     )
-    assert len(next(iter(trimmed.values())).axes[0].lines[0].get_xdata()) < 120
+    xdata = np.asarray(next(iter(trimmed.values())).axes[0].lines[0].get_xdata())
+    assert len(xdata) < 120
 
     combined = rp.combine_failures(evaluated["failures"], pd.DataFrame(
         [{"unique_id": "a", "model": "m", "stage": "forecast", "error": "x"}]
