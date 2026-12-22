@@ -26,12 +26,6 @@ hierarchy:
 
   # Per-dataset overrides of any key above (merged on top for that dataset).
   datasets:
-    food_demand:
-      levels:
-        - [total]
-        - [region_code]
-        - [region_code, center_id]
-        - [region_code, center_id, meal_id]
     tourism:                    # Tourism Large: grouped (geography x purpose of travel)
       levels:
         - [total]

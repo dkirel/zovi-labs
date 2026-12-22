@@ -129,18 +129,6 @@ def test_reporting_nodes(
     forecasts = fc.assemble_forecasts(raw, raw.iloc[0:0], evaluated["board"], history, node_params)
     figs = rp.plot_forecasts(history, forecasts, node_params)
     assert len(figs) == 2 and all(isinstance(f, Figure) for f in figs.values())
-    backtest_figs = rp.plot_backtest_forecasts(
-        history,
-        evaluated["backtest"],
-        evaluated["board"],
-        pd.DataFrame(),
-        pd.DataFrame(),
-        node_params,
-    )
-    assert len(backtest_figs) == 2 and all(isinstance(f, Figure) for f in backtest_figs.values())
-    for figure in backtest_figs.values():
-        assert len(figure.axes[0].lines) == 5  # actuals, two forecasts, and two cutoff markers
-        assert len(figure.axes[0].collections) == 2  # actual values in each forecast window
 
     combined = rp.combine_failures(evaluated["failures"], pd.DataFrame(
         [{"unique_id": "a", "model": "m", "stage": "forecast", "error": "x"}]

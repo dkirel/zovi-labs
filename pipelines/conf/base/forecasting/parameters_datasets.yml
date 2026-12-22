@@ -53,12 +53,4 @@ datasets:
     source_frequency: monthly
     download_url: https://nixtla-public.s3.amazonaws.com/hierarchical-data/datasets.zip
 
-  food_demand:                 # Kaggle meal orders: weekly center-meal series, 10-week horizon
-    source_frequency: weekly
-    n_centers: 10
-    n_meals: 10
-    selection: top_volume
-    holdout_periods: auto
-    download_url: https://www.kaggle.com/api/v1/datasets/download/kannanaikkal/food-demand-forecasting
-
   favorita: {}                 # stub: raises NotImplementedError until wired up

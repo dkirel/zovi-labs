@@ -4,4 +4,4 @@
 frequencies:
   daily:   {freq: D,  horizon: 30, season_length: 7,  backtest: {n_windows: 3, step_size: 30}}
   monthly: {freq: MS, horizon: 12, season_length: 12, backtest: {n_windows: 3, step_size: 12}}
-  weekly:  {freq: W-MON, horizon: 10, season_length: 52, backtest: {n_windows: 2, step_size: 10}}
+  # weekly: {freq: W-MON, horizon: 13, season_length: 52, backtest: {n_windows: 3, step_size: 13}}

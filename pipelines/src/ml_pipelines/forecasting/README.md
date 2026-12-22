@@ -12,8 +12,8 @@ champions so the forecasts add up across the hierarchy, forecasts with quantiles
 writes a stable **forecast contract** for downstream pipelines (e.g. inventory optimization).
 Every run is tracked in MLflow.
 
-Frequencies: daily, weekly, and monthly (monthly can be rolled up from daily data). Hierarchies:
-any number of levels, strictly hierarchical or grouped.
+Frequencies: daily and monthly (monthly can be rolled up from daily data); weekly is
+config-only. Hierarchies: any number of levels, strictly hierarchical or grouped.
 
 ## Quickstart
 
@@ -28,8 +28,6 @@ make forecast-m5 SKIP_PREP=true          # start at ingestion, reusing data/01_r
 make forecast-monthly                    # synthetic daily data rolled up to monthly
 make forecast-m5 FREQUENCY=monthly USE_FEATURES=false   # M5 rolled up to monthly
 make forecast-tourism                    # Tourism Large: monthly, grouped hierarchy, no features
-make forecast-food-demand                # Kaggle meal orders: weekly, top 10 centers/meals, holdout evaluation
-make forecast-food-demand FOOD_HOLDOUT=0 # forecast Kaggle's unlabeled weeks 146-155
 make forecast-m5 HIERARCHY=false         # any target: flat bottom-level series only
 mlflow ui --backend-store-uri sqlite:///pipelines/mlflow.db   # browse runs
 ```
@@ -58,7 +56,6 @@ actually used: a dataset that declares none is always `univariate`.
 | Metrics per series × model × window | `07_model_output/.../metrics_by_window.parquet` |
 | Reconciliation leaderboard (per hierarchy level × method) | `07_model_output/.../reconciliation_leaderboard.parquet` |
 | Reconciliation metrics per node × method × window | `07_model_output/.../reconciliation_metrics.parquet` |
-| Actual-vs-forecast plots for rolling backtest windows | `08_reporting/.../backtests/*.png` |
 | History of every node, hierarchy tags, summing matrix | `03_primary/.../{history,hierarchy_tags,summing_matrix}.parquet` |
 | Diagnostics, summary, reconciliation summary, failures, ingestion report | `08_reporting/.../*.parquet` |
 | Plots | `08_reporting/.../diagnostics/*.png`, `08_reporting/.../forecasts/*.png` |
@@ -152,26 +149,6 @@ horizon, so monthly M5 runs are univariate: `make forecast-m5 FREQUENCY=monthly 
 zone AA, region AAA, purpose Holiday) become `state, zone, region, purpose` columns and ids such
 as `A/AA/AAA/Hol`; the archive's own aggregates are rebuilt by the pipeline. Its hierarchy is
 grouped (geography × purpose): see `hierarchy.datasets.tourism.levels`.
-
-**Food Demand Forecasting** is downloaded once from Kaggle into `data/01_raw/food_demand/`.
-It contains weekly meal orders by fulfillment center (training weeks 1–145 and unlabeled test
-weeks 146–155), plus meal and center metadata. The default configuration selects the 10 highest-
-volume centers and meals (up to 100 center-meal combinations), uses price/promotion/center-area
-features, and holds out the final 10 labeled weeks to evaluate forecasts. Results are stored under
-`data/07_model_output/food_demand/weekly/features/` and `data/08_reporting/food_demand/weekly/features/`.
-Set `FOOD_CENTERS` and `FOOD_MEALS` to change the subset. The Kaggle test data has no labels, so
-`make forecast-food-demand FOOD_HOLDOUT=0` instead trains through week 145 and forecasts weeks
-146–155; those forecasts cannot be scored locally without the hidden Kaggle labels. The dataset
-uses Kaggle's public download endpoint; if it becomes restricted, download the dataset manually
-and place its four CSVs (`train.csv`, `test.csv`, `meal_info.csv`, and
-`fulfilment_center_info.csv`) in `pipelines/data/01_raw/food_demand/`.
-The dataset page identifies its license as Open Database License (ODbL); review its terms before
-redistributing the data.
-The reporting output includes actual-versus-champion forecast plots for each rolling backtest
-window under `data/08_reporting/food_demand/weekly/features/backtests/`. All datasets now include
-these plots. Kaggle provides week numbers but no calendar dates, so its plots use labels such as
-`W135`, not calendar years; the dataset cannot substantiate a claim such as “2025 actuals” without
-a separate date mapping.
 
 The Favorita entry is a stub that shows where this goes.
 

@@ -7,7 +7,6 @@ import pytest
 
 from ml_pipelines.forecasting.config import RunConfig, loader_params
 from ml_pipelines.forecasting.datasets.base import get_source
-from ml_pipelines.forecasting.datasets.food_demand import FoodDemandConfig, prepare_food_demand
 from ml_pipelines.forecasting.datasets.m5 import M5Config, prepare_m5
 from ml_pipelines.forecasting.datasets.synthetic import HIERARCHY_COLUMNS
 
@@ -252,89 +251,3 @@ def test_m5_holdout_zero_disables_it() -> None:
     data = prepare_m5(y_df, x_df, s_df, M5Config(stores=["CA_1"], n_items=1, holdout_periods=0), 30)
     assert data.target["ds"].max() == pd.Timestamp("2016-02-09")
     assert M5Config(holdout_periods=0).resolve_holdout(30) == 0
-
-
-# ----------------------------------------------------------------------------- food demand
-def _food_demand_frames() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    train = pd.DataFrame(
-        [
-            (week, center, meal, 10.0 + week, 12.0, int(week % 2 == 0), 0, 100 + week)
-            for week in range(1, 7)
-            for center, meal in [(11, 1885), (11, 1993), (13, 1885)]
-        ],
-        columns=[
-            "week",
-            "center_id",
-            "meal_id",
-            "checkout_price",
-            "base_price",
-            "emailer_for_promotion",
-            "homepage_featured",
-            "num_orders",
-        ],
-    )
-    test = pd.DataFrame(
-        [
-            (week, center, meal, 20.0, 21.0, 0, 1)
-            for week in range(7, 9)
-            for center, meal in [(11, 1885), (11, 1993), (13, 1885)]
-        ],
-        columns=[
-            "week",
-            "center_id",
-            "meal_id",
-            "checkout_price",
-            "base_price",
-            "emailer_for_promotion",
-            "homepage_featured",
-        ],
-    )
-    meals = pd.DataFrame(
-        [(1885, "Beverages", "Thai"), (1993, "Rice", "Indian")],
-        columns=["meal_id", "category", "cuisine"],
-    )
-    centers = pd.DataFrame(
-        [(11, 56, 3.7), (13, 34, 5.1)],
-        columns=["center_id", "region_code", "op_area"],
-    )
-    return train, test, meals, centers
-
-
-def test_prepare_food_demand_features_holdout_and_hierarchy() -> None:
-    train, test, meals, centers = _food_demand_frames()
-    data = prepare_food_demand(
-        train, test, meals, centers, FoodDemandConfig(selection="all"), horizon=2
-    )
-
-    assert data.series_meta.shape[0] == 3
-    assert set(data.series_meta.columns) == {"unique_id", "region_code", "center_id", "meal_id"}
-    assert data.target["ds"].max() == pd.Timestamp("2013-01-28")  # weeks 1-4; weeks 5-6 held out
-    assert data.features["ds"].max() == pd.Timestamp("2013-02-25")  # Kaggle test weeks 7-8
-    assert set(data.features.columns) == {
-        "unique_id",
-        "ds",
-        "checkout_price",
-        "base_price",
-        "emailer_for_promotion",
-        "homepage_featured",
-        "op_area",
-    }
-    assert set(data.series_meta["unique_id"]) == {"56/11/1885", "56/11/1993", "34/13/1885"}
-    assert (data.target["y"] >= 0).all()
-
-
-def test_food_demand_holdout_zero_and_top_volume_selection() -> None:
-    train, test, meals, centers = _food_demand_frames()
-    data = prepare_food_demand(
-        train,
-        test,
-        meals,
-        centers,
-        FoodDemandConfig(n_centers=1, n_meals=1, holdout_periods=0),
-        horizon=2,
-    )
-    assert data.series_meta.shape[0] == 1
-    assert data.target["ds"].max() == pd.Timestamp("2013-02-11")
-    assert FoodDemandConfig(holdout_periods=0).resolve_holdout(10) == 0
-    with pytest.raises(ValueError, match="shorter than the forecast horizon"):
-        FoodDemandConfig(holdout_periods=1).resolve_holdout(2)

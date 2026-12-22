@@ -37,7 +37,7 @@ family keeps its config in its own folder.
 ## Running
 
 From the repo root, the make targets run the families (`make forecast-daily`, `make forecast-m5`,
-`make forecast-monthly`, `make forecast-tourism`, `make forecast-food-demand`). From this folder:
+`make forecast-monthly`, `make forecast-tourism`). From this folder:
 
 ```bash
 uv run kedro run -p forecasting                     # a whole family

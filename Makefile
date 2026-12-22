@@ -1,13 +1,10 @@
-.PHONY: setup lint fmt test forecast-daily forecast-m5 forecast-monthly forecast-tourism forecast-food-demand
+.PHONY: setup lint fmt test forecast-daily forecast-m5 forecast-monthly forecast-tourism
 
 PIPELINES := pipelines
 USE_FEATURES ?= true
 FREQUENCY ?= daily
 HIERARCHY ?= true
 SKIP_PREP ?= false
-FOOD_CENTERS ?= 10
-FOOD_MEALS ?= 10
-FOOD_HOLDOUT ?= auto
 # SKIP_PREP=true starts at ingestion and reuses data/01_raw/<dataset>/<frequency>/ from an earlier run
 # HIERARCHY=false forecasts the flat bottom-level series only (no aggregation/reconciliation)
 KEDRO_RUN := cd $(PIPELINES) && KEDRO_DISABLE_TELEMETRY=1 uv run kedro run --pipeline forecasting \
@@ -41,6 +38,3 @@ forecast-monthly: ## Synthetic daily data rolled up to monthly (same USE_FEATURE
 
 forecast-tourism: ## Tourism Large, monthly, no features; downloads once into data/01_raw
 	$(KEDRO_RUN) --params "dataset=tourism,frequency=monthly,$(RUN_FLAGS)"
-
-forecast-food-demand: ## Kaggle weekly meal demand; FOOD_HOLDOUT=0 forecasts weeks 146-155
-	$(KEDRO_RUN) --params "dataset=food_demand,frequency=weekly,use_features=$(USE_FEATURES),datasets.food_demand.n_centers=$(FOOD_CENTERS),datasets.food_demand.n_meals=$(FOOD_MEALS),datasets.food_demand.holdout_periods=$(FOOD_HOLDOUT),$(RUN_FLAGS)"

@@ -11,7 +11,6 @@ from typing import Any
 
 from ml_pipelines.forecasting.config import RunConfig
 from ml_pipelines.forecasting.datasets.base import SourceData, register_source
-from ml_pipelines.forecasting.datasets.food_demand import FoodDemandConfig, load_food_demand
 from ml_pipelines.forecasting.datasets.m5 import M5Config, load_m5
 from ml_pipelines.forecasting.datasets.synthetic import SyntheticConfig, generate_synthetic
 from ml_pipelines.forecasting.datasets.tourism import TourismConfig, load_tourism
@@ -35,11 +34,6 @@ def m5_source(params: dict[str, Any], run: RunConfig, raw_dir: Path) -> SourceDa
 @register_source("tourism")
 def tourism_source(params: dict[str, Any], run: RunConfig, raw_dir: Path) -> SourceData:
     return load_tourism(TourismConfig(**params), raw_dir / "tourism")
-
-
-@register_source("food_demand")
-def food_demand_source(params: dict[str, Any], run: RunConfig, raw_dir: Path) -> SourceData:
-    return load_food_demand(FoodDemandConfig(**params), raw_dir, horizon=run.source_future_periods)
 
 
 @register_source("favorita")
