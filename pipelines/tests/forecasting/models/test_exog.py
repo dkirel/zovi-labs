@@ -1,6 +1,8 @@
 """Per-model exog opt-out and quiet ARIMA initialisation on degenerate exog."""
 
+import multiprocessing
 import warnings
+from collections.abc import Iterator
 from typing import Any
 
 import numpy as np
@@ -82,12 +84,12 @@ def test_constant_exog_does_not_flood_warnings(make_params_fn: Any) -> None:
     assert not [w for w in caught if issubclass(w.category, SingularMatrixWarning)]
 
 
-def test_quiet_arima_init_filters_only_known_noise() -> None:
-    from ml_pipelines.forecasting.models.statsforecast_backend import _quiet_arima_init
+def test_quiet_known_warnings_filters_only_known_noise() -> None:
+    from ml_pipelines.forecasting.models.statsforecast_backend import _quiet_known_warnings
 
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        with _quiet_arima_init():
+        with _quiet_known_warnings():
             warnings.warn("rank-deficient", SingularMatrixWarning, stacklevel=1)
             warnings.warn_explicit(
                 "possible convergence problem: minimize gave code 2]",
@@ -150,6 +152,54 @@ def test_auto_arima_filters_warnings_inside_model_methods(
 
     assert caught == []
     assert "level" in inspect.signature(_QuietAutoARIMA.forecast).parameters
+
+
+@pytest.fixture
+def spawn_workers(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Start worker processes as on Windows: they don't inherit the caller's warning filters."""
+    previous = multiprocessing.get_start_method(allow_none=True)
+    monkeypatch.setenv("PYTHONWARNINGS", "always")  # workers print every unfiltered warning
+    multiprocessing.set_start_method("spawn", force=True)
+    yield
+    multiprocessing.set_start_method(previous, force=True)
+
+
+def test_known_warnings_stay_quiet_in_spawned_workers(
+    make_params_fn: Any,
+    spawn_workers: None,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    from ml_pipelines.forecasting.models import statsforecast_backend
+
+    params = make_params_fn()
+    params["models"] = [
+        next(m for m in params["models"] if m["name"] == "auto_arima"),
+        {"name": "croston", "backend": "statsforecast", "class": "CrostonOptimized"},
+    ]
+    params["compute"] = {"n_jobs": 2}
+    rng = np.random.default_rng(0)
+    ds = pd.date_range("2024-01-01", periods=120, freq="D")
+    df = pd.concat(
+        pd.DataFrame({"unique_id": uid, "ds": ds, "y": rng.poisson(8, 120).astype(float)})
+        for uid in ("a", "b")  # one series per worker
+    )
+    X = df[["unique_id", "ds"]].assign(price=2.5)  # constant: collinear with the intercept
+
+    def worker_stderr() -> str:
+        (backend,) = build_backends(RunConfig.from_params(params))
+        capfd.readouterr()
+        out = backend.cross_validate(df, H, 2, X=X, step_size=H, fitted=True)
+        assert set(out["model"]) == {"auto_arima", "croston"} and backend.failures.empty
+        return capfd.readouterr().err
+
+    noise = ("SingularMatrixWarning", "Computing fitted values for CrostonOptimized")
+    quiet = worker_stderr()
+    assert not [n for n in noise if n in quiet]
+    # control: the stock classes do warn in this setup, so the assertion above means something
+    monkeypatch.setattr(statsforecast_backend, "_QUIET_MODELS", {})
+    noisy = worker_stderr()
+    assert [n for n in noise if n in noisy] == list(noise)
 
 
 def test_interval_probe_is_silent() -> None:
