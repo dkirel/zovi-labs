@@ -31,7 +31,7 @@ from ml_pipelines.forecasting.models.registry import import_object, register_bac
 def _model_class(class_path: str) -> type:
     if "." in class_path:
         return import_object(class_path)
-    return getattr(sf_models, class_path)
+    return _QUIET_MODELS.get(class_path) or getattr(sf_models, class_path)
 
 
 @lru_cache(maxsize=256)
@@ -54,21 +54,21 @@ def _has_native_intervals(class_path: str, params_json: str) -> bool:
 
 
 @contextmanager
-def _quiet_arima_init() -> Iterator[None]:
-    """Silence two per-fit ARIMA warnings that carry no actionable information.
+def _quiet_known_warnings() -> Iterator[None]:
+    """Silence three per-fit warnings that carry no actionable information.
 
     - statsmodels' ``SingularMatrixWarning`` from ARIMA's OLS initialisation: fires when an exog
       column is constant (or collinear with the drift) inside a training window, e.g. an
       unchanged price. The fit continues; the coefficient just isn't identified.
     - statsforecast's "possible convergence problem" ``UserWarning`` from the optimiser, raised
       for some candidate orders during the AutoARIMA search, which then picks another order.
-
     - statsforecast's "Computing fitted values for CrostonOptimized is very expensive", once per
       series when in-sample values are requested (hierarchical runs need them for MinTrace).
 
     On 100 M5 series they produced ~2,000 and ~10,000 warnings per run (each expanded to
     several log lines by Kedro). Real failures still raise and are recorded in ``failures``.
-    The filters are set before the library forks its workers, so they apply there too.
+    The ``_QUIET_MODELS`` subclasses apply these filters around the noisy model calls so they
+    also work in StatsForecast's spawned worker processes on Windows.
     """
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", SingularMatrixWarning)
@@ -82,6 +82,50 @@ def _quiet_arima_init() -> Iterator[None]:
             "ignore", message="Computing fitted values for", category=UserWarning
         )
         yield
+
+
+class _QuietAutoARIMA(sf_models.AutoARIMA):
+    """Apply targeted ARIMA warning filters in whichever process runs the model."""
+
+    def fit(self, y: np.ndarray, X: np.ndarray | None = None) -> _QuietAutoARIMA:
+        with _quiet_known_warnings():
+            return super().fit(y=y, X=X)
+
+    def forecast(
+        self,
+        y: np.ndarray,
+        h: int,
+        X: np.ndarray | None = None,
+        X_future: np.ndarray | None = None,
+        level: list[int] | None = None,
+        fitted: bool = False,
+    ) -> dict[str, Any]:
+        with _quiet_known_warnings():
+            return super().forecast(y=y, h=h, X=X, X_future=X_future, level=level, fitted=fitted)
+
+
+class _QuietCrostonOptimized(sf_models.CrostonOptimized):
+    """Same for CrostonOptimized, which only warns when ``forecast`` computes fitted values."""
+
+    def forecast(
+        self,
+        y: np.ndarray,
+        h: int,
+        X: np.ndarray | None = None,
+        X_future: np.ndarray | None = None,
+        level: list[int] | None = None,
+        fitted: bool = False,
+    ) -> dict[str, Any]:
+        with _quiet_known_warnings():
+            return super().forecast(y=y, h=h, X=X, X_future=X_future, level=level, fitted=fitted)
+
+
+# StatsForecast uses spawned worker processes on Windows, which do not inherit temporary warning
+# filters set by the calling process, so noisy models must filter their own warnings.
+_QUIET_MODELS: dict[str, type] = {
+    "AutoARIMA": _QuietAutoARIMA,
+    "CrostonOptimized": _QuietCrostonOptimized,
+}
 
 
 @register_backend
@@ -146,7 +190,7 @@ class StatsForecastBackend(BackendBase):
         def call(specs: Sequence[ModelSpec], ids: Sequence[str] | None) -> CallResult:
             sf = self._sf(specs, h)
             part, _ = self.exog_view(data, None, specs, ids)
-            with _quiet_arima_init():
+            with _quiet_known_warnings():
                 wide = sf.cross_validation(
                     df=part,
                     h=h,
@@ -180,7 +224,7 @@ class StatsForecastBackend(BackendBase):
         def call(specs: Sequence[ModelSpec], ids: Sequence[str] | None) -> CallResult:
             sf = self._sf(specs, h)
             part, xf = self.exog_view(data, X_future, specs, ids)
-            with _quiet_arima_init():
+            with _quiet_known_warnings():
                 wide = sf.forecast(df=part, h=h, X_df=xf, level=levels, fitted=fitted)
             names = [s.name for s in specs]
             fv = (
