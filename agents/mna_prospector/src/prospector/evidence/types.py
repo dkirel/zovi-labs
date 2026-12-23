@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import uuid
 from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
+
+CLAIM_NAMESPACE = uuid.UUID("6b1f4f0e-3f0a-4d0e-9a55-6a4f6b6f7c11")
 
 ClaimType = Literal[
     "ownership_statement",
@@ -61,3 +64,9 @@ class ClaimView(BaseModel):
     def usable(self) -> bool:
         """Current and undisputed, so it can support a gate result or a grade."""
         return not self.stale and not self.disputed
+
+
+def claim_identity(
+    run_id: uuid.UUID, document_id: uuid.UUID, statement: str, quote: str
+) -> uuid.UUID:
+    return uuid.uuid5(CLAIM_NAMESPACE, f"{run_id}|{document_id}|{statement.strip()}|{quote}")

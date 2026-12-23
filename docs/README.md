@@ -14,3 +14,4 @@ Design notes and decisions.
 - [0002: Hierarchy and reconciliation](decisions/0002-hierarchy-and-reconciliation.md)
 - [0003: Prospector milestone boundaries and data isolation](decisions/0003-prospector-milestone-boundaries.md)
 - [0004: Prospector end-to-end test version](decisions/0004-prospector-end-to-end-test-version.md)
+- [0005: Prospector reference data is derived, not committed](decisions/0005-prospector-reference-data.md)

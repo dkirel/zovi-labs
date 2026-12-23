@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass, field
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from prospector.config import FocusConfig, RecommendationPolicy
 
 Strength = Literal["strong", "moderate", "weak"]
 GateStatus = Literal["pass", "fail", "unknown"]
@@ -95,80 +98,87 @@ def calculate_score(
     )
 
 
+@dataclass(frozen=True)
+class ScoringRules:
+    """What a focus and the policy ask of a recommendation."""
+
+    weights: Mapping[str, float]
+    min_coverage: float
+    min_fit_floor: float
+    required_dimensions: Collection[str] = ()
+    minimum_strengths: Mapping[str, Strength] = field(default_factory=dict)
+    must_pass_gates: Collection[str] = ()
+
+    @classmethod
+    def from_config(cls, focus: FocusConfig, policy: RecommendationPolicy) -> ScoringRules:
+        dimensions = focus.dimensions
+        return cls(
+            weights={key: item.weight for key, item in dimensions.items()},
+            min_coverage=policy.min_coverage,
+            min_fit_floor=policy.min_fit_floor,
+            required_dimensions=[key for key, item in dimensions.items() if item.required],
+            minimum_strengths={
+                key: item.min_strength for key, item in dimensions.items() if item.min_strength
+            },
+            must_pass_gates=[key for key, gate in focus.gates.items() if gate.must_pass],
+        )
+
+
 def evaluate_candidate(
-    *,
-    weights: Mapping[str, float],
-    assessments: Mapping[str, DimensionAssessment],
-    required_dimensions: set[str],
-    minimum_strengths: dict[str, Strength],
+    rules: ScoringRules,
     gates: Mapping[str, GateStatus],
-    must_pass_gates: set[str],
-    min_coverage: float,
-    min_fit_floor: float,
+    assessments: Mapping[str, DimensionAssessment],
 ) -> RecommendationResult:
     """Apply the configured recommendation rules without model judgment."""
-    metrics = calculate_score(weights, assessments)
-    if not 0 <= min_coverage <= 1:
-        raise ValueError("min_coverage must be between 0 and 1")
-    if not 0 <= min_fit_floor <= 100:
-        raise ValueError("min_fit_floor must be between 0 and 100")
-    if required_dimensions - set(weights):
-        raise ValueError("required_dimensions must be configured scoring dimensions")
-    if must_pass_gates - set(gates):
-        raise ValueError("must_pass_gates must be configured gates")
-    if set(minimum_strengths) - set(weights):
-        raise ValueError("minimum_strengths must reference configured dimensions")
-
-    blockers: list[str] = []
-    failed_gates = sorted(gate for gate, status in gates.items() if status == "fail")
-    if failed_gates:
-        blockers.extend(f"gate_failed:{gate}" for gate in failed_gates)
-    missing_must_pass = sorted(
-        gate for gate in must_pass_gates if gates.get(gate, "unknown") != "pass"
-    )
-    blockers.extend(f"must_pass_gate_not_passed:{gate}" for gate in missing_must_pass)
-
-    if metrics.coverage < min_coverage:
-        blockers.append("coverage_below_minimum")
-    if metrics.fit_floor < min_fit_floor:
-        blockers.append("fit_floor_below_minimum")
-
-    for dimension in sorted(required_dimensions):
-        assessment = assessments.get(dimension)
-        if assessment is None or assessment.grade is None:
-            blockers.append(f"required_dimension_ungraded:{dimension}")
-    for dimension, minimum in sorted(minimum_strengths.items()):
-        assessment = assessments.get(dimension)
-        if assessment is None or assessment.grade is None:
-            continue
-        if _strength_rank(assessment.strength) < _strength_rank(minimum):
-            blockers.append(f"dimension_strength_below_minimum:{dimension}")
-
-    if failed_gates:
-        outcome: CandidateOutcome = "rejected"
-    elif metrics.fit_ceiling < min_fit_floor:
+    metrics = calculate_score(rules.weights, assessments)
+    failed = [f"gate_failed:{gate}" for gate, status in sorted(gates.items()) if status == "fail"]
+    gaps = _evidence_gaps(rules, metrics, gates, assessments)
+    below_floor = metrics.fit_floor < rules.min_fit_floor
+    outcome: CandidateOutcome
+    if failed:
+        outcome = "rejected"
+    elif metrics.fit_ceiling < rules.min_fit_floor:
         outcome = "below_bar"
-    elif (
-        missing_must_pass
-        or metrics.coverage < min_coverage
-        or any(
-            blocker.startswith(
-                ("required_dimension_ungraded:", "dimension_strength_below_minimum:")
-            )
-            for blocker in blockers
-        )
-    ):
+    elif gaps:
         outcome = "needs_evidence"
-    elif metrics.fit_floor >= min_fit_floor:
-        outcome = "recommended"
-    else:
+    elif below_floor:
         outcome = "not_recommended"
-
+    else:
+        outcome = "recommended"
     return RecommendationResult(
         **metrics.model_dump(),
         outcome=outcome,
-        blockers=blockers,
+        blockers=[*failed, *gaps, *(["fit_floor_below_minimum"] if below_floor else [])],
     )
+
+
+def _evidence_gaps(
+    rules: ScoringRules,
+    metrics: ScoreMetrics,
+    gates: Mapping[str, GateStatus],
+    assessments: Mapping[str, DimensionAssessment],
+) -> list[str]:
+    """Everything that more research could still settle."""
+    gaps = [
+        f"must_pass_gate_not_passed:{gate}"
+        for gate in sorted(rules.must_pass_gates)
+        if gates.get(gate) != "pass"
+    ]
+    if metrics.coverage < rules.min_coverage:
+        gaps.append("coverage_below_minimum")
+    graded = {key: item for key, item in assessments.items() if item.grade is not None}
+    gaps += [
+        f"required_dimension_ungraded:{dimension}"
+        for dimension in sorted(rules.required_dimensions)
+        if dimension not in graded
+    ]
+    gaps += [
+        f"dimension_strength_below_minimum:{dimension}"
+        for dimension, minimum in sorted(rules.minimum_strengths.items())
+        if dimension in graded
+        and _strength_rank(graded[dimension].strength) < _strength_rank(minimum)
+    ]
+    return gaps
 
 
 def recommendation_sort_key(

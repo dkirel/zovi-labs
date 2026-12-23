@@ -8,7 +8,8 @@ from datetime import UTC, date, datetime
 
 from prospector.config import ResolvedConfig
 from prospector.db.session import SessionFactory
-from prospector.llm import ModelGateway
+from prospector.llm.gateway import ModelGateway
+from prospector.reference import ReferenceData
 from prospector.sources.documents import DocumentStore
 
 
@@ -22,6 +23,7 @@ class Services:
     sessions: SessionFactory
     gateway: ModelGateway
     documents: DocumentStore
+    reference: ReferenceData
     now: Callable[[], datetime] = now_utc
 
     @property

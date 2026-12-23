@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
-from typing import Any, Literal
+from typing import Any
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, joinedload
@@ -19,54 +19,35 @@ from prospector.db.models import (
     Brief,
     Candidate,
     Claim,
-    ClaimConflict,
-    DimensionGrade,
     Document,
-    GateResult,
     Run,
     Scorecard,
 )
-from prospector.evidence.conflicts import Conflict
-from prospector.evidence.pack import EvidencePack, load_pack, short_id
-from prospector.evidence.quotes import quote_context
-from prospector.evidence.types import ClaimType, OwnershipSignal, SourceClass
-from prospector.llm import (
-    BudgetExceededError,
-    CallContext,
-    CostMeter,
-    InvalidAnswerError,
-    spent_so_far,
+from prospector.db.results import (
+    scorecard_summary,
+    store_conflicts,
+    store_scorecard,
+    store_verdict,
 )
+from prospector.evidence.pack import EvidencePack, load_pack
+from prospector.evidence.render import render_claims, render_conflicts
+from prospector.llm.costs import CostMeter, spent_so_far
+from prospector.llm.errors import BudgetExceededError, InvalidAnswerError
+from prospector.llm.gateway import CallContext
 from prospector.prompting import load_prompt, sections, untrusted
 from prospector.services import Services
 from prospector.state import ProspectorState, Stage
 from prospector.status import transition
 from prospector.steps.brief import BriefResponse, brief_check
-from prospector.steps.challenge import ChallengeResponse, challenge_check
-from prospector.steps.grade import (
-    DimensionOutcome,
-    GateOutcome,
-    GradeResponse,
-    StrictResponse,
-    completeness_check,
-    enforce_grades,
-)
+from prospector.steps.challenge import ChallengeResponse, challenge_check, current_challenge
+from prospector.steps.grade import GradeResponse, completeness_check, enforce_grades
 from prospector.steps.priority import gate_questions, open_questions
-from prospector.steps.score import RecommendationResult, evaluate_candidate
-from prospector.tools import Toolbox, claim_identity, tool_definitions
+from prospector.steps.score import ScoringRules, evaluate_candidate
+from prospector.steps.verify import VerifyResponse, verify_check, verify_task
+from prospector.tools import Toolbox, tool_definitions
 
 # Turns allowed beyond the research budget, to write down what was found and finish.
 WRAP_UP_TURNS = 4
-
-
-class VerifyResponse(StrictResponse):
-    same_business: bool
-    support: Literal["supported", "partial", "unsupported", "contradicted"]
-    source_class: SourceClass
-    claim_type: ClaimType
-    ownership_signal: OwnershipSignal
-    narrower_statement: str | None
-    note: str
 
 
 class Nodes:
@@ -77,8 +58,6 @@ class Nodes:
         self._config = services.config
         self._focus = services.config.focus
         self._policy = services.config.policy
-
-    # ---------------------------------------------------------------- research
 
     def start_disqualifiers(self, state: ProspectorState) -> dict[str, Any]:
         questions = {question.id: question.ask for question in gate_questions(self._focus)}
@@ -220,8 +199,6 @@ class Nodes:
             update["messages"] = [*state["messages"], {"role": "user", "content": results}]
         return update
 
-    # ---------------------------------------------------------------- evaluation
-
     def verify(self, state: ProspectorState) -> dict[str, Any]:
         """Check each new claim in a separate call that never sees the investigator's work."""
         run_id = uuid.UUID(state["run_id"])
@@ -239,7 +216,13 @@ class Nodes:
             if claim is None:
                 break
             try:
-                verdict = self._verify_claim(claim, profile, state)
+                verdict = self._services.gateway.structured(
+                    "verify",
+                    verify_task(claim, profile),
+                    VerifyResponse,
+                    self._context(state, "verify"),
+                    check=verify_check,
+                )
             except InvalidAnswerError as error:
                 # An unchecked claim supports nothing, but the others are still good.
                 with self._services.sessions.begin() as session:
@@ -247,78 +230,12 @@ class Nodes:
                     row.support = "unsupported"
                     row.support_note = f"not checked: {error}"[:500]
                 continue
-            self._store_verdict(claim, verdict)
+            with self._services.sessions.begin() as session:
+                store_verdict(session, claim.id, verdict)
         with self._services.sessions.begin() as session:
             pack = self._pack(session, self._brand(session, state))
-            self._store_conflicts(session, run_id, pack.conflicts)
+            store_conflicts(session, run_id, pack.conflicts)
         return {}
-
-    def _verify_claim(
-        self, claim: Claim, profile: dict[str, Any], state: ProspectorState
-    ) -> VerifyResponse:
-        document = claim.document
-
-        def check(response: VerifyResponse) -> None:
-            if response.support == "partial" and not (response.narrower_statement or "").strip():
-                raise ValueError("partial support needs a narrower_statement")
-
-        content = sections(
-            {
-                "Business": untrusted(sections({"Profile": profile})),
-                "Statement": untrusted(claim.statement),
-                "Quote": untrusted(claim.quote),
-                "Text around the quote": untrusted(quote_context(claim.quote, document.text)),
-                "Page": untrusted(
-                    f"title: {document.title or 'none'}\nurl: {document.final_url}\n"
-                    f"published: {document.published_on or 'unknown'}\n"
-                    f"kind: {document.source_type}"
-                ),
-            }
-        )
-        return self._services.gateway.structured(
-            "verify", content, VerifyResponse, self._context(state, "verify"), check=check
-        )
-
-    def _store_verdict(self, claim: Claim, verdict: VerifyResponse) -> None:
-        support = verdict.support if verdict.same_business else "unsupported"
-        with self._services.sessions.begin() as session:
-            row = session.get_one(Claim, claim.id)
-            row.support = support
-            row.support_note = verdict.note
-            # The verifier's reading of the source wins over the investigator's.
-            row.source_class = verdict.source_class
-            row.claim_type = verdict.claim_type
-            row.ownership_signal = verdict.ownership_signal
-            narrower = (verdict.narrower_statement or "").strip()
-            # A narrower statement is tried once, so a child is never narrowed again.
-            if support != "partial" or not narrower or row.parent_id is not None:
-                return
-            child_id = claim_identity(row.run_id, row.document_id, narrower, row.quote)
-            if session.get(Claim, child_id) is None:
-                session.add(
-                    Claim(
-                        id=child_id,
-                        parent_id=row.id,
-                        statement=narrower,
-                        # The old value may be part of what the quote does not support.
-                        value_json=None,
-                        **{
-                            name: getattr(row, name)
-                            for name in (
-                                "brand_id",
-                                "run_id",
-                                "question_id",
-                                "topic",
-                                "claim_type",
-                                "quote",
-                                "document_id",
-                                "source_class",
-                                "temporal_kind",
-                                "as_of",
-                            )
-                        },
-                    )
-                )
 
     def grade(self, state: ProspectorState) -> dict[str, Any]:
         """Call the judge with checked evidence only, then let code decide the outcome."""
@@ -345,8 +262,8 @@ class Nodes:
                     "Business": untrusted(name),
                     "Target": self._thesis(),
                     "Rubric": rubric,
-                    "Checked claims": _render_claims(pack),
-                    "Conflicts": _render_conflicts(pack),
+                    "Checked claims": render_claims(pack),
+                    "Conflicts": render_conflicts(pack),
                     "Today": str(self._services.today),
                 }
             ),
@@ -360,37 +277,31 @@ class Nodes:
             pack.claims,
             self._policy.evidence.independent_origins_for_strong,
         )
-        result = self._score(gates, grades)
+        result = evaluate_candidate(
+            ScoringRules.from_config(self._focus, self._policy.recommendation),
+            {item.gate: item.result for item in gates},
+            {item.dimension: item.assessment() for item in grades},
+        )
         with self._services.sessions.begin() as session:
-            self._store_scorecard(session, uuid.UUID(state["run_id"]), gates, grades, result)
+            store_scorecard(
+                session,
+                uuid.UUID(state["run_id"]),
+                gates,
+                grades,
+                result,
+                self._config.config_hash,
+            )
         return {
             "gates": {item.gate: item.result for item in gates},
             "grades": {item.dimension: item.grade for item in grades},
             "outcome": result.outcome,
         }
 
-    def _score(
-        self, gates: Sequence[GateOutcome], grades: Sequence[DimensionOutcome]
-    ) -> RecommendationResult:
-        dimensions = self._focus.dimensions
-        return evaluate_candidate(
-            weights={key: item.weight for key, item in dimensions.items()},
-            assessments={item.dimension: item.assessment() for item in grades},
-            required_dimensions={key for key, item in dimensions.items() if item.required},
-            minimum_strengths={
-                key: item.min_strength for key, item in dimensions.items() if item.min_strength
-            },
-            gates={item.gate: item.result for item in gates},
-            must_pass_gates={key for key, gate in self._focus.gates.items() if gate.must_pass},
-            min_coverage=self._policy.recommendation.min_coverage,
-            min_fit_floor=self._policy.recommendation.min_fit_floor,
-        )
-
     def challenge(self, state: ProspectorState) -> dict[str, Any]:
         with self._services.sessions() as session:
             brand = self._brand(session, state)
             pack = self._pack(session, brand)
-            scorecard = self._scorecard_summary(session, uuid.UUID(state["run_id"]))
+            scorecard = scorecard_summary(session, uuid.UUID(state["run_id"]), self._focus)
         response = self._services.gateway.structured(
             "challenge",
             sections(
@@ -400,8 +311,8 @@ class Nodes:
                     "Rubric": {key: item.anchors for key, item in self._focus.dimensions.items()},
                     "Provisional scorecard": scorecard,
                     "Recommendation bar": self._policy.recommendation.model_dump(),
-                    "Checked claims": _render_claims(pack),
-                    "Conflicts": _render_conflicts(pack),
+                    "Checked claims": render_claims(pack),
+                    "Conflicts": render_conflicts(pack),
                 }
             ),
             ChallengeResponse,
@@ -431,7 +342,7 @@ class Nodes:
                     },
                     "Case against": untrusted(sections({"Challenge": state.get("challenge", {})})),
                     "Triggers to look for": self._focus.triggers,
-                    "Checked claims": _render_claims(pack),
+                    "Checked claims": render_claims(pack),
                     "Today": str(self._services.today),
                 }
             ),
@@ -446,7 +357,7 @@ class Nodes:
                     run_id=run_id,
                     content_json={
                         **response.model_dump(),
-                        "challenge": _current_challenge(state.get("challenge"), pack),
+                        "challenge": current_challenge(state.get("challenge"), pack.usable),
                     },
                 )
             )
@@ -463,8 +374,6 @@ class Nodes:
             scorecard = session.scalars(select(Scorecard).where(Scorecard.run_id == run.id)).one()
             transition(run.candidate, state["outcome"], "; ".join(scorecard.blockers) or None)
         return {}
-
-    # ---------------------------------------------------------------- helpers
 
     def _thesis(self) -> dict[str, Any]:
         return self._focus.model_dump(include={"thesis", "include", "exclude"})
@@ -517,113 +426,3 @@ class Nodes:
                 for item in sorted(places, key=lambda item: item.place.overture_id)[:15]
             ],
         }
-
-    def _store_conflicts(
-        self, session: Session, run_id: uuid.UUID, conflicts: Sequence[Conflict]
-    ) -> None:
-        session.execute(delete(ClaimConflict).where(ClaimConflict.run_id == run_id))
-        run = session.get_one(Run, run_id)
-        brand_id = session.get_one(Candidate, run.candidate_id).brand_id
-        ids = {
-            short_id(claim_id): claim_id
-            for claim_id in session.scalars(select(Claim.id).where(Claim.brand_id == brand_id))
-        }
-        session.add_all(
-            ClaimConflict(
-                run_id=run_id,
-                claim_a_id=ids[conflict.claim_a],
-                claim_b_id=ids[conflict.claim_b],
-                resolution=conflict.resolution,
-                winning_claim_id=ids[conflict.winner] if conflict.winner else None,
-                reason=conflict.reason,
-            )
-            for conflict in conflicts
-        )
-
-    def _store_scorecard(
-        self,
-        session: Session,
-        run_id: uuid.UUID,
-        gates: Sequence[GateOutcome],
-        grades: Sequence[DimensionOutcome],
-        result: RecommendationResult,
-    ) -> None:
-        """Replace the run's results, because each stage evaluates it again."""
-        for table in (GateResult, DimensionGrade, Scorecard):
-            session.execute(delete(table).where(table.run_id == run_id))
-        session.add_all(GateResult(run_id=run_id, **item.model_dump()) for item in gates)
-        session.add_all(DimensionGrade(run_id=run_id, **item.model_dump()) for item in grades)
-        session.add(
-            Scorecard(
-                run_id=run_id,
-                recommended=result.outcome == "recommended",
-                config_hash=self._config.config_hash,
-                **result.model_dump(),
-            )
-        )
-
-    def _scorecard_summary(self, session: Session, run_id: uuid.UUID) -> dict[str, Any]:
-        card = session.scalars(select(Scorecard).where(Scorecard.run_id == run_id)).one()
-        gates = session.scalars(select(GateResult).where(GateResult.run_id == run_id)).all()
-        grades = session.scalars(select(DimensionGrade).where(DimensionGrade.run_id == run_id))
-        return {
-            "outcome": card.outcome,
-            "fit_floor": card.fit_floor,
-            "fit_ceiling": card.fit_ceiling,
-            "coverage": card.coverage,
-            "blockers": card.blockers,
-            "gates": {gate.gate: gate.result for gate in gates},
-            "grades": {
-                grade.dimension: {
-                    "grade": grade.grade,
-                    "strength": grade.strength,
-                    "weight": self._focus.dimensions[grade.dimension].weight,
-                }
-                for grade in grades
-            },
-        }
-
-
-def _render_claims(pack: EvidencePack) -> str:
-    fields = {
-        "id",
-        "question_id",
-        "claim_type",
-        "statement",
-        "quote",
-        "source_class",
-        "ownership_signal",
-        "as_of",
-        "origin",
-        "url",
-        "title",
-    }
-    usable = [claim.model_dump(mode="json", include=fields) for claim in pack.usable.values()]
-    return untrusted(sections({"Claims": usable}) if usable else "No checked claims.")
-
-
-def _render_conflicts(pack: EvidencePack) -> str:
-    lines = [
-        f"- {pack.claims[item.claim_a].statement} / {pack.claims[item.claim_b].statement}: "
-        f"{item.reason}"
-        for item in pack.disputed_conflicts()
-    ]
-    return untrusted("\n".join(lines) or "None.")
-
-
-def _current_challenge(
-    challenge: dict[str, Any] | None, pack: EvidencePack
-) -> dict[str, Any] | None:
-    """Drop points whose claims stopped being usable after the follow-up research."""
-    if not challenge:
-        return None
-    usable = pack.usable
-    kept = [
-        point
-        for point in challenge["case_against"]
-        if all(claim_id in usable for claim_id in point["claim_ids"])
-    ]
-    dependency = challenge["key_dependency"]
-    if any(claim_id not in usable for claim_id in dependency["claim_ids"]):
-        dependency = None
-    return {**challenge, "case_against": kept, "key_dependency": dependency}

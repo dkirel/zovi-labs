@@ -12,19 +12,19 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from prospector.config import ResolvedConfig, load_config
-from prospector.db.models import Campaign, Candidate, ModelCall
+from prospector.db.models import Campaign, Candidate
 from prospector.db.session import make_engine, make_session_factory
-from prospector.export import write_report
+from prospector.discovery.run import discover as run_discovery
 from prospector.graph import build_graph, open_checkpointer
-from prospector.leads import LeadReport, build_report
-from prospector.llm import (
-    AnthropicProvider,
-    BudgetExceededError,
-    CostMeter,
-    ModelGateway,
-    PricingError,
-    check_pricing,
-)
+from prospector.llm.call_log import SHORT_KEY, allow_retry, waiting_calls
+from prospector.llm.costs import CostMeter, check_pricing
+from prospector.llm.errors import BudgetExceededError, PricingError
+from prospector.llm.gateway import ModelGateway
+from prospector.llm.provider import AnthropicProvider
+from prospector.reference import load_reference, sync_reference
+from prospector.report.build import build_report
+from prospector.report.models import LeadReport
+from prospector.report.write import write_report
 from prospector.runner import (
     DEFAULT_CONCURRENCY,
     RunResult,
@@ -40,7 +40,6 @@ from prospector.services import Services, now_utc
 from prospector.settings import ProspectorSettings
 from prospector.sources.documents import DocumentStore
 from prospector.sources.fetch import Fetcher
-from prospector.steps.discover import discover as run_discovery
 from prospector.steps.screen import screen as run_screening
 
 app = typer.Typer(no_args_is_help=True, pretty_exceptions_show_locals=False, help=__doc__)
@@ -50,7 +49,11 @@ MaxCostOption = Annotated[float, typer.Option(min=0.01, help="Hard spending limi
 LimitOption = Annotated[int, typer.Option(min=1, help="Businesses to investigate this time.")]
 ConcurrencyOption = Annotated[int, typer.Option(min=1, max=16)]
 OvertureOption = Annotated[
-    str | None, typer.Option(help="Read places from this parquet file instead of S3.")
+    str | None,
+    typer.Option(
+        help="Read Overture from these parquet files instead of S3. {type} in the path becomes "
+        "place or division_area."
+    ),
 ]
 
 
@@ -92,13 +95,36 @@ def _services(campaign: str, max_cost: float) -> Services:
         config.sources.fetch, contact=settings.operator_contact, proxy=settings.fetch_proxy
     )
     documents = DocumentStore(fetcher, sessions, config.sources.fetch.cache_days, now_utc)
-    return Services(config, sessions, gateway, documents)
+    return Services(config, sessions, gateway, documents, load_reference(sessions, config))
+
+
+def _sync(campaign: str, overture_path: str | None, refresh: bool) -> None:
+    settings = ProspectorSettings()
+    config = load_config(campaign, settings.config_dir)
+    sessions = make_session_factory(make_engine(_database_url(settings)))
+    typer.echo("Fetching reference data that is missing. The first time takes a few minutes.")
+    outcome = sync_reference(
+        sessions, config, now_utc(), refresh=refresh, overture_path=overture_path
+    )
+    for kind, result in outcome.items():
+        typer.echo(f"Reference data, {kind}: {result}")
 
 
 def _database_url(settings: ProspectorSettings) -> str:
     if not settings.database_url:
         raise ValueError("DATABASE_URL is not set; copy .env.example to .env and set it")
     return settings.database_url
+
+
+@app.command()
+def sync(
+    campaign: CampaignOption = "v1",
+    overture_path: OvertureOption = None,
+    refresh: Annotated[bool, typer.Option(help="Fetch again what is already stored.")] = False,
+) -> None:
+    """Fetch the region's outline, known chains, shared hosts and website tools. Free."""
+    with _friendly_errors():
+        _sync(campaign, overture_path, refresh)
 
 
 @app.command()
@@ -111,7 +137,7 @@ def check(campaign: CampaignOption = "v1") -> None:
             session.execute(select(func.count()).select_from(Campaign))
         config = services.config
         typer.echo(f"Config: ok ({config.focus.name}, {config.geography.name})")
-        typer.echo("Prices: ok\nDatabase: ok")
+        typer.echo("Prices: ok\nDatabase: ok\nReference data: ok")
         typer.echo(f"API key: {'set' if settings.anthropic_api_key else 'not set in .env'}")
         typer.echo(f"Operator contact: {settings.operator_contact or 'not set'}")
 
@@ -256,7 +282,7 @@ def run_one(
             run_id = start_run(services, candidate_id, force_brief=force_brief)
             result = execute_run(services, build_graph(services, checkpointer), run_id)
         typer.echo(f"{result.brand}: {result.status} (${result.cost_usd:.2f})")
-        _write_report(services.config, services)
+        _write_report(services)
 
 
 @app.command()
@@ -273,11 +299,12 @@ def prospect(
 ) -> None:
     """Do everything: discover, screen, investigate and write the lead report."""
     with _friendly_errors():
+        _sync(campaign, overture_path, refresh=False)
         services = _services(campaign, max_cost)
         _discover(services, overture_path, paid=True)
         _screen(services, screen_limit)
         _investigate(services, limit, concurrency, force_brief, retry_failed=False)
-        _write_report(services.config, services)
+        _write_report(services)
 
 
 @app.command()
@@ -294,9 +321,10 @@ def report(
             _save_report(build_report(session, config, now_utc()), config, output)
 
 
-def _write_report(config: ResolvedConfig, services: Services) -> None:
+def _write_report(services: Services) -> None:
     with services.sessions() as session:
-        _save_report(build_report(session, config, now_utc()), config, None)
+        content = build_report(session, services.config, services.now())
+    _save_report(content, services.config, None)
 
 
 def _save_report(content: LeadReport, config: ResolvedConfig, output: Path | None) -> None:
@@ -326,24 +354,16 @@ def calls(
     with _friendly_errors():
         sessions = make_session_factory(make_engine(_database_url(ProspectorSettings())))
         with sessions.begin() as session:
-            rows = session.scalars(
-                select(ModelCall)
-                .where(ModelCall.status.in_(["indeterminate", "pending"]))
-                .order_by(ModelCall.created_at)
-            ).all()
-            if retry is None:
-                for row in rows:
-                    typer.echo(
-                        f"{row.request_key[:12]} {row.role} {row.status} {row.created_at:%F %T}"
-                    )
-                typer.echo(f"{len(rows)} call(s) waiting")
+            if retry is not None:
+                allow_retry(session, retry)
+                typer.echo("Retry allowed. Now run `prospector run --retry-failed`.")
                 return
-            matches = [row for row in rows if len(retry) >= 8 and row.request_key.startswith(retry)]
-            if len(matches) != 1:
-                raise ValueError(f"no single waiting call matches {retry!r}")
-            matches[0].status = "failed"
-            matches[0].error = "retry allowed by the operator"
-            typer.echo("Retry allowed. Now run `prospector run --retry-failed`.")
+            rows = waiting_calls(session)
+            for row in rows:
+                typer.echo(
+                    f"{row.request_key[:SHORT_KEY]} {row.role} {row.status} {row.created_at:%F %T}"
+                )
+            typer.echo(f"{len(rows)} call(s) waiting")
 
 
 if __name__ == "__main__":

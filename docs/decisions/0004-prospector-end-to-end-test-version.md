@@ -16,8 +16,7 @@ Smaller choices that the spec leaves open or that differ from it:
 
 - Pages on one registrable domain count as one origin. Two articles in one newspaper are not two independent sources.
 - Origins are computed when evidence is read, so `documents` has no `origin_group_id` column.
-- Outside the simplified state outline, a place is kept within 2.5 km if its address names the state. Otherwise barrier islands and piers are lost.
-- A domain whose listings mostly have unrelated names is treated as a shared host. On Florida data this found 61 booking tools, site builders and similar hosts that no fixed list named.
+- A domain whose listings mostly have unrelated names is treated as a shared host. [0005](0005-prospector-reference-data.md) extends this to all reference data.
 - A timed-out model call is never retried automatically, because it may have been billed.
 
 ## Consequences

@@ -5,35 +5,32 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel
 
 from prospector.config import DimensionConfig, FocusConfig, GateConfig
 from prospector.evidence.ownership import COMPANY_ONLY, Result, ownership_result
 from prospector.evidence.types import ClaimView
+from prospector.schemas import StrictModel
 from prospector.steps.score import DimensionAssessment, Strength
 
 UNDATED_GRADE_CAP = 2
 
 
-class StrictResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class GateJudgement(StrictResponse):
+class GateJudgement(StrictModel):
     id: str
     result: Literal["pass", "fail", "unknown"]
     claim_ids: list[str]
     rationale: str
 
 
-class DimensionJudgement(StrictResponse):
+class DimensionJudgement(StrictModel):
     id: str
     grade: Literal[0, 1, 2, 3, 4] | None
     claim_ids: list[str]
     rationale: str
 
 
-class GradeResponse(StrictResponse):
+class GradeResponse(StrictModel):
     gates: list[GateJudgement]
     dimensions: list[DimensionJudgement]
 

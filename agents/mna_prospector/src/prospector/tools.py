@@ -5,47 +5,45 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import Callable
+from datetime import date
 from typing import Any, Literal
 
 import anthropic
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import Field, ValidationError
 from sqlalchemy import select
 
 from prospector.config import Budget
 from prospector.db.models import Brand, Claim, Document
 from prospector.evidence.pack import is_company_page, short_id
 from prospector.evidence.quotes import quote_problem
-from prospector.evidence.types import ClaimType, SourceClass, TemporalKind
-from prospector.llm import CallContext, ModelCallError
+from prospector.evidence.types import ClaimType, SourceClass, TemporalKind, claim_identity
+from prospector.llm.errors import ModelCallError
+from prospector.llm.gateway import CallContext
 from prospector.prompting import untrusted
+from prospector.schemas import StrictModel
 from prospector.services import Services
 from prospector.sources.fetch import FetchBlockedError, FetchFailedError, Page
 from prospector.sources.urls import host_matches, host_of, registrable_domain
 from prospector.state import ProspectorState
-from prospector.techstack.detect import scan_report
+from prospector.techstack import scan_report
 
 MAX_PAGE_CHARS = 18_000
 MAX_LINKS_SHOWN = 40
-CLAIM_NAMESPACE = uuid.UUID("6b1f4f0e-3f0a-4d0e-9a55-6a4f6b6f7c11")
 
 
-class ToolInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class WebSearchInput(ToolInput):
+class WebSearchInput(StrictModel):
     query: str
 
 
-class FetchPageInput(ToolInput):
+class FetchPageInput(StrictModel):
     url: str
 
 
-class DetectTechStackInput(ToolInput):
+class DetectTechStackInput(StrictModel):
     domain: str
 
 
-class RecordClaimInput(ToolInput):
+class RecordClaimInput(StrictModel):
     document_id: str = Field(description="ID of the stored page, for example d3")
     question_id: str = Field(description="ID of the question this answers")
     statement: str = Field(description="One fact, no stronger than the quote")
@@ -63,13 +61,13 @@ class RecordClaimInput(ToolInput):
     fact_value: str | None = Field(description="The value for fact_key, otherwise null")
 
 
-class MarkQuestionInput(ToolInput):
+class MarkQuestionInput(StrictModel):
     question_id: str
     status: Literal["answered", "unresolvable"]
     note: str
 
 
-_DESCRIPTIONS: dict[str, tuple[type[ToolInput], str]] = {
+_DESCRIPTIONS: dict[str, tuple[type[StrictModel], str]] = {
     "web_search": (
         WebSearchInput,
         "Search the web. Returns titles and links only. A result is a lead, not evidence.",
@@ -236,7 +234,9 @@ class Toolbox:
             raise ToolError("fetch a page from the business's own domain first")
         hosts = {host for page in pages for host in page.asset_hosts}
         hosts |= {host_of(link["url"]) for page in pages for link in page.links}
-        report = scan_report(host_of(pages[0].final_url), len(pages), hosts)
+        report = scan_report(
+            host_of(pages[0].final_url), len(pages), hosts, self._services.reference.tools
+        )
         url = f"{pages[0].final_url}#scan"
         stored = self._services.documents.save(
             Page(url, pages[0].final_url, "Automated website scan", report, self._services.today),
@@ -290,7 +290,7 @@ class Toolbox:
         self.calls_since_claim = 0
         return {"claim_id": short_id(claim_id), "stored": True}
 
-    def _as_of(self, document: Document) -> Any:
+    def _as_of(self, document: Document) -> date | None:
         """A scan or live company page is true as of its fetch. Anything else needs a date."""
         live = is_company_page(document, self._brand) and not document.is_post
         if document.source_type != "web" or live:
@@ -306,9 +306,3 @@ class Toolbox:
         }
         still_open = [key for key, item in self.questions.items() if item["status"] == "open"]
         return {"open_questions": still_open}
-
-
-def claim_identity(
-    run_id: uuid.UUID, document_id: uuid.UUID, statement: str, quote: str
-) -> uuid.UUID:
-    return uuid.uuid5(CLAIM_NAMESPACE, f"{run_id}|{document_id}|{statement.strip()}|{quote}")

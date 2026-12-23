@@ -107,6 +107,18 @@ class Place(Base):
     source_attribution: Mapped[list[Any]]
 
 
+class ReferenceSet(Base):
+    """Data that `prospector sync` derived from a public source."""
+
+    __tablename__ = "reference_sets"
+    __table_args__ = (UniqueConstraint("kind", "key"),)
+
+    kind: Mapped[str] = mapped_column(String(32))
+    key: Mapped[str]
+    fetched_at: Mapped[datetime]
+    content: Mapped[dict[str, Any]]
+
+
 class Document(Base):
     __tablename__ = "documents"
 

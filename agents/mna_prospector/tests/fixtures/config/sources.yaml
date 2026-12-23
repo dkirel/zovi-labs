@@ -7,11 +7,9 @@ fetch:
   cache_days: 14
 overture:
   release: "2026-11-01.0"
-  path: places-{release}.parquet
+  path: places-{type}-{release}.parquet
   min_confidence: 0.5
   excluded_operating_status: [permanently_closed]
 matching: {merge_threshold: 92, review_threshold: 80, max_model_calls: 5}
-shared_hosts: [sitebuilder.com]
-franchises:
-  names: [Burger Barn Express]
-  domains: [burgerbarn.com]
+chains: {margin_degrees: 1, min_locations: 25, min_name_share: 0.5}
+technologies: {url: https://catalogue.example.com, categories: [Payments, Scheduling]}

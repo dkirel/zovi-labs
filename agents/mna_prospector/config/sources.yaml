@@ -17,173 +17,36 @@ fetch:
   cache_days: 14
 overture:
   release: 2026-12-16.0
-  path: s3://overturemaps-us-west-2/release/{release}/theme=places/type=place/*
+  path: s3://overturemaps-us-west-2/release/{release}/theme={theme}/type={type}/*
   min_confidence: 0.6
   excluded_operating_status: [permanently_closed, temporarily_closed]
 matching:
   merge_threshold: 92
   review_threshold: 80
   max_model_calls: 100
-# Domains that host many unrelated businesses, so sharing one says nothing about identity.
-shared_hosts:
-  - linktr.ee
-  - square.site
-  - wixsite.com
-  - squarespace.com
-  - godaddysites.com
-  - business.site
-  - weebly.com
-  - wordpress.com
-  - blogspot.com
-  - myshopify.com
-  - mindbodyonline.com
-  - vagaro.com
-  - booksy.com
-  - schedulicity.com
-  - glossgenius.com
-  - fresha.com
-  - acuityscheduling.com
-  - setmore.com
-  - genbook.com
-  - massagebook.com
-  - styleseat.com
-  - wix.com
-  - squareup.com
-  - as.me
-  - myaestheticrecord.com
-  - trustindex.io
-  - linktree.com
-  - beacons.ai
-  - bit.ly
-  - youtube.com
-  - instagram.com
-  - facebook.com
-  - linkedin.com
-  - tiktok.com
-  - yelp.com
-  - google.com
-  - goo.gl
-# Known franchises and corporate chains, matched on normalized brand name or domain.
-franchises:
-  names:
-    - Club Pilates
-    - Pure Barre
-    - CycleBar
-    - YogaSix
-    - StretchLab
-    - Rumble Boxing
-    - Orangetheory Fitness
-    - F45 Training
-    - Anytime Fitness
-    - Planet Fitness
-    - Crunch Fitness
-    - LA Fitness
-    - Esporta Fitness
-    - Equinox
-    - SoulCycle
-    - Barry's
-    - Solidcore
-    - Life Time Fitness
-    - Snap Fitness
-    - UFC Gym
-    - 9Round
-    - Title Boxing Club
-    - Burn Boot Camp
-    - Gold's Gym
-    - YouFit Gyms
-    - CorePower Yoga
-    - The Bar Method
-    - Massage Envy
-    - Hand and Stone Massage and Facial Spa
-    - Elements Massage
-    - MassageLuXe
-    - Massage Heights
-    - The Joint Chiropractic
-    - Restore Hyper Wellness
-    - iCRYO
-    - Perspire Sauna Studio
-    - SweatHouz
-    - Woodhouse Spa
-    - European Wax Center
-    - The NOW Massage
-    - HOTWORX
-    - Stretch Zone
-    - Medi-Weightloss
-    - Fit Body Boot Camp
-    - BODYBAR Pilates
-    - JETSET Pilates
-    - 4Ever Young
-    - Prime IV Hydration
-    - VIO Med Spa
-    - SEVA Beauty
-    - Jazzercise
-    - Planet Beach
-    - OsteoStrong
-    - Spavia Day Spa
-    - Massage Green Spa
-    - Weight Watchers
-    - Jenny Craig
-    - Benefit Cosmetics BrowBar
-    - SEPHORA
-    - Bath & Body Works
-  domains:
-    - clubpilates.com
-    - purebarre.com
-    - cyclebar.com
-    - yogasix.com
-    - stretchlab.com
-    - rumbleboxinggym.com
-    - orangetheory.com
-    - f45training.com
-    - anytimefitness.com
-    - planetfitness.com
-    - crunch.com
-    - lafitness.com
-    - equinox.com
-    - soul-cycle.com
-    - barrys.com
-    - solidcore.co
-    - lifetime.life
-    - snapfitness.com
-    - ufcgym.com
-    - corepoweryoga.com
-    - barmethod.com
-    - massageenvy.com
-    - handandstone.com
-    - elementsmassage.com
-    - restore.com
-    - icryo.com
-    - perspiresaunastudio.com
-    - sweathouz.com
-    - woodhousespas.com
-    - waxcenter.com
-    - orangetheoryfitness.com
-    - thenowmassage.com
-    - titleboxingclub.com
-    - 9round.com
-    - burnbootcamp.com
-    - massageluxe.com
-    - hotworx.net
-    - stretchzone.com
-    - mediweightloss.com
-    - fitbodybootcamp.com
-    - bodybarpilates.com
-    - jetsetpilates.com
-    - 4everyoungantiaging.com
-    - primeivhydration.com
-    - viomedspa.com
-    - sevabeauty.com
-    - jazzercise.com
-    - imxpilates.com
-    - planetbeach.com
-    - osteostrong.me
-    - spaviadayspa.com
-    - beemlightsauna.com
-    - massagegreenspa.com
-    - weightwatchers.com
-    - jennycraig.com
-    - benefitcosmetics.com
-    - sephora.com
-    - bathandbodyworks.com
-    - herbalife.com
-    - goherbalife.com
+# Chains and shared hosts, such as booking tools, are derived from Overture listings: `prospector
+# sync` counts how many places share a website, in the region and this far around it.
+chains:
+  margin_degrees: 8
+  min_locations: 25
+  # At least this part of the listings must carry about the same name.
+  min_name_share: 0.5
+# The open catalogue that says which website tool a third-party host belongs to.
+technologies:
+  url: https://raw.githubusercontent.com/enthec/webappanalyzer/main/src
+  categories:
+    - Appointment scheduling
+    - Reservations & delivery
+    - Ticket booking
+    - Ecommerce
+    - CMS
+    - Page builders
+    - Payment processors
+    - CRM
+    - Marketing automation
+    - Email
+    - Loyalty & rewards
+    - Reviews
+    - Live chat
+    - Tag managers
+    - Analytics

@@ -1,4 +1,4 @@
-"""Cheap first screen: the franchise list, then the home page."""
+"""Cheap first screen: known chains, then the home page."""
 
 from __future__ import annotations
 
@@ -15,14 +15,14 @@ from sqlalchemy.orm import joinedload
 
 from prospector.db.models import Brand, BrandPlace, Candidate, Place
 from prospector.evidence.quotes import quote_problem
-from prospector.llm import BudgetExceededError, CallContext, ModelCallError
+from prospector.llm.errors import BudgetExceededError, ModelCallError
+from prospector.llm.gateway import CallContext
 from prospector.prompting import sections, untrusted
-from prospector.resolve.match import franchise_match
 from prospector.runner import get_campaign
+from prospector.schemas import StrictModel
 from prospector.services import Services
 from prospector.sources.fetch import FetchBlockedError, FetchFailedError
 from prospector.status import transition
-from prospector.steps.grade import StrictResponse
 from workflows_shared.logging import get_logger
 
 logger = get_logger(__name__)
@@ -31,7 +31,7 @@ MAX_HOMEPAGE_CHARS = 12_000
 WORKERS = 8
 
 
-class ScreenResponse(StrictResponse):
+class ScreenResponse(StrictModel):
     decision: Literal["keep", "screen_out"]
     failed_gate: str | None
     quote: str | None
@@ -95,38 +95,7 @@ def screen(services: Services, limit: int | None = None) -> ScreenReport:
     """Move resolved candidates to `queued` or `screened_out`."""
     report = ScreenReport()
     config = services.config
-    with services.sessions.begin() as session:
-        campaign_id = get_campaign(session, config).id
-        candidates = session.scalars(
-            select(Candidate)
-            .where(Candidate.campaign_id == campaign_id)
-            .options(joinedload(Candidate.brand))
-        ).all()
-        done = sum(1 for candidate in candidates if candidate.interest is not None)
-        categories: dict[uuid.UUID, str] = {
-            brand_id: category or ""
-            for brand_id, category in session.execute(
-                select(BrandPlace.brand_id, Place.taxonomy_primary).join(Place)
-            )
-        }
-        items = []
-        for candidate in candidates:
-            if candidate.status != "resolved":
-                continue
-            brand = candidate.brand
-            chain = franchise_match(brand.name, brand.website, config.sources.franchises)
-            if chain:
-                transition(candidate, "screened_out", f"on the franchise list: {chain}")
-                _count(report, candidate, "screened_out: franchise list")
-                continue
-            items.append(
-                ScreenItem(
-                    str(candidate.id),
-                    categories.get(brand.id, ""),
-                    "search" in candidate.discovery_channels,
-                    brand.website is not None,
-                )
-            )
+    items, done = _drop_chains(services, report)
     room = max(0, config.campaign.max_screened - done)
     if limit is not None:
         room = min(room, limit)
@@ -156,6 +125,45 @@ def screen(services: Services, limit: int | None = None) -> ScreenReport:
                 report.not_screened += 1
     report.pages_not_read = len(unread)
     return report
+
+
+def _drop_chains(services: Services, report: ScreenReport) -> tuple[list[ScreenItem], int]:
+    """Screen out known chains. Returns the brands left, and how many were screened before."""
+    reference = services.reference
+    items: list[ScreenItem] = []
+    with services.sessions.begin() as session:
+        campaign_id = get_campaign(session, services.config).id
+        candidates = session.scalars(
+            select(Candidate)
+            .where(Candidate.campaign_id == campaign_id)
+            .options(joinedload(Candidate.brand))
+        ).all()
+        categories: dict[uuid.UUID, str] = {
+            brand_id: category or ""
+            for brand_id, category in session.execute(
+                select(BrandPlace.brand_id, Place.taxonomy_primary).join(Place)
+            )
+        }
+        for candidate in candidates:
+            if candidate.status != "resolved":
+                continue
+            brand = candidate.brand
+            chain = reference.chains.find(brand.name, brand.website, reference.shared_hosts)
+            if chain:
+                reason = f"chain: {chain.name}, {chain.locations} listings"
+                transition(candidate, "screened_out", reason)
+                _count(report, candidate, "screened_out: chain")
+                continue
+            items.append(
+                ScreenItem(
+                    str(candidate.id),
+                    categories.get(brand.id, ""),
+                    "search" in candidate.discovery_channels,
+                    brand.website is not None,
+                )
+            )
+        done = sum(1 for candidate in candidates if candidate.interest is not None)
+    return items, done
 
 
 def _count(report: ScreenReport, candidate: Candidate, outcome: str) -> None:

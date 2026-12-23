@@ -1,20 +1,20 @@
-"""Overture Maps places: query a pinned release with DuckDB."""
+"""Overture Maps: query a pinned release with DuckDB."""
 
 from __future__ import annotations
 
-import json
-import math
-from collections.abc import Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 import duckdb
+import shapely
 
 from prospector.config import GeographyConfig, OvertureConfig
 
-Ring = Sequence[Sequence[float]]
-KM_PER_DEGREE = 111.32
+THEMES = {"place": "places", "division_area": "divisions"}
+# Enough names to see whether a domain's listings share one.
+NAMES_PER_DOMAIN = 60
 
 
 @dataclass(frozen=True)
@@ -39,121 +39,152 @@ class PlaceRecord:
     source_attribution: list[dict[str, Any]] = field(default_factory=list)
 
 
-class Boundary:
-    """A region's outline. Only outer rings and holes are needed, so no geometry library is."""
+@dataclass(frozen=True)
+class DomainNames:
+    """How often a website's domain is listed, and under which names."""
 
-    def __init__(self, path: Path) -> None:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        shapes = [item["geometry"] for item in data["features"]] if "features" in data else [data]
-        self._polygons: list[list[Ring]] = []
-        for shape in shapes:
-            parts = shape["coordinates"]
-            self._polygons += parts if shape["type"] == "MultiPolygon" else [parts]
+    domain: str
+    listings: int
+    most_common: str
+    sample: list[str]
+
+
+class Region:
+    """The outline of the target region."""
+
+    def __init__(self, wkb: bytes) -> None:
+        self._shape = shapely.from_wkb(wkb)
+        shapely.prepare(self._shape)
 
     def contains(self, lon: float, lat: float) -> bool:
-        return any(
-            _in_ring(lon, lat, rings[0]) and not any(_in_ring(lon, lat, r) for r in rings[1:])
-            for rings in self._polygons
-        )
+        return bool(shapely.contains_xy(self._shape, lon, lat))
 
-    def distance_km(self, lon: float, lat: float) -> float:
-        return min(_ring_distance(lon, lat, ring) for rings in self._polygons for ring in rings)
-
-
-def _in_ring(lon: float, lat: float, ring: Ring) -> bool:
-    inside = False
-    for (x1, y1), (x2, y2) in zip(ring, ring[1:], strict=False):
-        if (y1 > lat) != (y2 > lat) and lon < (x2 - x1) * (lat - y1) / (y2 - y1) + x1:
-            inside = not inside
-    return inside
+    def bounds(self, margin: float = 0) -> dict[str, float]:
+        west, south, east, north = self._shape.bounds
+        return {
+            "west": west - margin,
+            "south": south - margin,
+            "east": east + margin,
+            "north": north + margin,
+        }
 
 
-def _ring_distance(lon: float, lat: float, ring: Ring) -> float:
-    shrink = math.cos(math.radians(lat))
-    best = math.inf
-    for (x1, y1), (x2, y2) in zip(ring, ring[1:], strict=False):
-        px, py = (lon - x1) * shrink, lat - y1
-        dx, dy = (x2 - x1) * shrink, y2 - y1
-        length = dx * dx + dy * dy
-        along = max(0.0, min(1.0, (px * dx + py * dy) / length)) if length else 0.0
-        best = min(best, math.hypot(px - along * dx, py - along * dy))
-    return best * KM_PER_DEGREE
+_IN_BOUNDS = "bbox.xmin BETWEEN $west AND $east AND bbox.ymin BETWEEN $south AND $north"
 
+# The maritime outline includes coastal water, so piers and barrier islands stay inside.
+_REGION_QUERY = """
+SELECT ST_AsWKB(geometry)
+FROM read_parquet({source})
+WHERE subtype = 'region' AND country = $country AND region = $region
+ORDER BY class = 'maritime' DESC
+LIMIT 1
+"""
 
-def in_region(place: PlaceRecord, geography: GeographyConfig, boundary: Boundary | None) -> bool:
-    """The boundary decides. Just outside it, the place's own address must name the region."""
-    if boundary is None or boundary.contains(place.lon, place.lat):
-        return True
-    region = (place.region or "").upper().removeprefix(f"{geography.country}-")
-    return (
-        region == geography.region.upper()
-        and boundary.distance_km(place.lon, place.lat) <= geography.boundary_tolerance_km
-    )
-
-
-_QUERY = """
-SELECT id, names.primary, addresses[1].freeform, addresses[1].locality, addresses[1].region,
-       addresses[1].postcode, (bbox.ymin + bbox.ymax) / 2, (bbox.xmin + bbox.xmax) / 2,
-       taxonomy.primary, taxonomy.hierarchy, basic_category, operating_status, confidence,
-       websites[1], socials, phones,
-       list_transform(sources, lambda s: {{'dataset': s.dataset, 'license': s.license,
-                                      'record_id': s.record_id, 'property': s.property}})
-FROM read_parquet({path})
-WHERE bbox.xmin BETWEEN $west AND $east
-  AND bbox.ymin BETWEEN $south AND $north
+_PLACES_QUERY = f"""
+SELECT id AS overture_id,
+       names.primary AS name,
+       addresses[1].freeform AS address,
+       addresses[1].locality AS locality,
+       addresses[1].region AS region,
+       addresses[1].postcode AS postcode,
+       (bbox.ymin + bbox.ymax) / 2 AS lat,
+       (bbox.xmin + bbox.xmax) / 2 AS lon,
+       taxonomy.primary AS taxonomy_primary,
+       coalesce(taxonomy.hierarchy, []) AS taxonomy_hierarchy,
+       basic_category,
+       operating_status,
+       confidence,
+       websites[1] AS website,
+       coalesce(socials, []) AS socials,
+       coalesce(phones, []) AS phones,
+       coalesce(list_transform(sources, lambda s: {{{{'dataset': s.dataset, 'license': s.license,
+           'record_id': s.record_id, 'property': s.property}}}}), []) AS source_attribution
+FROM read_parquet({{source}})
+WHERE {_IN_BOUNDS}
   AND names.primary IS NOT NULL
   AND (list_contains($taxonomy, taxonomy.primary)
        OR list_has_any($taxonomy, taxonomy.hierarchy))
 """
 
+# The last two labels of the host, or three for endings such as `.co.uk`.
+_DOMAINS_QUERY = f"""
+WITH listed AS (
+  SELECT id, names.primary AS name,
+         lower(regexp_extract(websites[1], '^(?:[a-zA-Z]+://)?([^/:?#]+)', 1)) AS host
+  FROM read_parquet({{source}})
+  WHERE {_IN_BOUNDS} AND names.primary IS NOT NULL AND addresses[1].country = $country
+), named AS (
+  SELECT id, name, regexp_extract(
+    host, '([^.]+\\.(?:(?:com|co|net|org|gov|edu|ac)\\.)?[^.]+)$', 1) AS domain
+  FROM listed
+)
+SELECT domain, count(*) AS listings, mode(name) AS most_common,
+       list(name ORDER BY id)[:{NAMES_PER_DOMAIN}] AS sample
+FROM named
+WHERE domain <> ''
+GROUP BY domain
+HAVING count(*) >= $min_listings
+ORDER BY domain
+"""
+
+
+def query_region(
+    config: OvertureConfig, geography: GeographyConfig, path: str | None = None
+) -> bytes:
+    """The region's outline as WKB."""
+    code = f"{geography.country}-{geography.region}"
+    values = {"country": geography.country, "region": code}
+    with _query(_REGION_QUERY, config, "division_area", values, path) as result:
+        rows = result.fetchall()
+    if not rows:
+        raise ValueError(f"Overture release {config.release} has no region {code}")
+    return bytes(rows[0][0])
+
+
+def query_domains(
+    config: OvertureConfig,
+    country: str,
+    bounds: Mapping[str, float],
+    min_listings: int,
+    path: str | None = None,
+) -> list[DomainNames]:
+    """Every website domain that at least `min_listings` places in the area share."""
+    values = {**bounds, "country": country, "min_listings": min_listings}
+    with _query(_DOMAINS_QUERY, config, "place", values, path) as result:
+        return [DomainNames(*row) for row in result.fetchall()]
+
 
 def query_places(
-    config: OvertureConfig,
-    geography: GeographyConfig,
-    taxonomy: Sequence[str],
-    boundary: Boundary | None,
-    path: str | None = None,
+    config: OvertureConfig, region: Region, taxonomy: Sequence[str], path: str | None = None
 ) -> tuple[list[PlaceRecord], dict[str, int]]:
     """Return places in the region, with the count left after each filter."""
-    source = (path or config.path).format(release=config.release)
-    connection = duckdb.connect()
-    try:
-        if source.startswith("s3://"):
-            connection.execute("INSTALL httpfs; LOAD httpfs; SET s3_region='us-west-2'")
-        rows = connection.execute(
-            _QUERY.format(path="'" + source.replace("'", "''") + "'"),
-            {**geography.bbox.model_dump(), "taxonomy": list(taxonomy)},
-        ).fetchall()
-    finally:
-        connection.close()
-    places = [
-        PlaceRecord(
-            overture_id=row[0],
-            release=config.release,
-            name=row[1],
-            address=row[2],
-            locality=row[3],
-            region=row[4],
-            postcode=row[5],
-            lat=row[6],
-            lon=row[7],
-            taxonomy_primary=row[8],
-            taxonomy_hierarchy=row[9] or [],
-            basic_category=row[10],
-            operating_status=row[11],
-            confidence=row[12],
-            website=row[13],
-            socials=row[14] or [],
-            phones=row[15] or [],
-            source_attribution=row[16] or [],
-        )
-        for row in rows
-    ]
+    values = {**region.bounds(), "taxonomy": list(taxonomy)}
+    with _query(_PLACES_QUERY, config, "place", values, path) as result:
+        columns = [column[0] for column in result.description]
+        places = [
+            PlaceRecord(release=config.release, **dict(zip(columns, row, strict=True)))
+            for row in result.fetchall()
+        ]
     counts = {"in bounding box and taxonomy": len(places)}
     places = [p for p in places if p.operating_status not in config.excluded_operating_status]
     counts["not known to be closed"] = len(places)
     places = [p for p in places if (p.confidence or 0) >= config.min_confidence]
     counts["confident enough"] = len(places)
-    places = [p for p in places if in_region(p, geography, boundary)]
+    places = [p for p in places if region.contains(p.lon, p.lat)]
     counts["inside the region"] = len(places)
     return places, counts
+
+
+@contextmanager
+def _query(
+    query: str, config: OvertureConfig, kind: str, values: Mapping[str, Any], path: str | None
+) -> Iterator[duckdb.DuckDBPyConnection]:
+    source = (path or config.path).format(release=config.release, theme=THEMES[kind], type=kind)
+    connection = duckdb.connect()
+    try:
+        if source.startswith("s3://"):
+            connection.execute("INSTALL httpfs; LOAD httpfs; SET s3_region='us-west-2'")
+        literal = "'" + source.replace("'", "''") + "'"
+        yield connection.execute(query.format(source=literal), dict(values))
+    finally:
+        connection.close()

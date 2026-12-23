@@ -5,14 +5,12 @@ from __future__ import annotations
 import uuid
 from collections import Counter, defaultdict
 from collections.abc import Sequence
-from datetime import date, datetime
-from typing import Any
+from datetime import datetime
 
-from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
-from prospector.config import ResolvedConfig
+from prospector.config import DimensionConfig, GateConfig, ResolvedConfig
 from prospector.db.models import (
     Brand,
     BrandPlace,
@@ -24,105 +22,23 @@ from prospector.db.models import (
     DimensionGrade,
     GateResult,
     ModelCall,
+    Place,
     Run,
     Scorecard,
 )
 from prospector.evidence.pack import copies_of_company_text, effective_source_class, short_id
-from prospector.steps.brief import WILLINGNESS_TO_SELL, label, what_we_do_not_know
+from prospector.report.models import (
+    SECTIONS,
+    DimensionLine,
+    GateLine,
+    LeadRecord,
+    LeadReport,
+    Location,
+    Source,
+)
+from prospector.steps.brief import label, what_we_do_not_know
 from prospector.steps.grade import DimensionOutcome, GateOutcome
 from prospector.steps.score import RecommendationResult, recommendation_sort_key
-
-# Investigated outcomes, in the order the report shows them.
-SECTIONS = ("recommended", "needs_evidence", "not_recommended", "below_bar", "rejected")
-
-
-class Location(BaseModel):
-    name: str
-    address: str | None
-    locality: str | None
-    postcode: str | None
-    phones: list[str]
-    sources: list[str]
-
-
-class Source(BaseModel):
-    """A checked claim as the reader sees it."""
-
-    id: str
-    statement: str
-    quote: str
-    asserted_by: str
-    as_of: date | None
-    support: str
-    note: str | None
-    url: str
-    title: str | None
-
-
-class GateLine(BaseModel):
-    name: str
-    kind: str
-    question: str
-    result: str
-    basis: str | None
-    rationale: str
-    adjustments: list[str]
-    claim_ids: list[str]
-
-
-class DimensionLine(BaseModel):
-    name: str
-    question: str
-    weight: float
-    grade: int | None
-    anchor: str | None
-    strength: str | None
-    rationale: str
-    adjustments: list[str]
-    claim_ids: list[str]
-
-
-class LeadRecord(BaseModel):
-    rank: int | None = None
-    status: str
-    name: str
-    website: str | None
-    locations: list[Location]
-    socials: list[str]
-    discovery_channels: list[str]
-    interest: str | None
-    score: RecommendationResult
-    gates: list[GateLine]
-    dimensions: list[DimensionLine]
-    unknowns: list[str]
-    conflicts: list[str]
-    brief: dict[str, Any] | None
-    claims: list[Source]
-    registry_checked: bool = False
-    willingness_to_sell: str = WILLINGNESS_TO_SELL
-    reasons: list[str]
-    run_id: str
-    config_hash: str
-    researched_on: date
-    cost_usd: float
-
-
-class LeadReport(BaseModel):
-    campaign: str
-    thesis: str
-    geography: str
-    generated_at: datetime
-    min_coverage: float
-    min_fit_floor: float
-    leads: list[LeadRecord]
-    status_counts: dict[str, int]
-    screened_out: list[tuple[str, str]]
-    failed: list[tuple[str, str]]
-    total_cost_usd: float
-    cost_by_status: dict[str, float]
-
-    def section(self, status: str) -> list[LeadRecord]:
-        return [lead for lead in self.leads if lead.status == status]
 
 
 def build_report(session: Session, config: ResolvedConfig, now: datetime) -> LeadReport:
@@ -227,60 +143,15 @@ def _lead(
         status=candidate.status,
         name=brand.name,
         website=brand.website,
-        locations=[
-            Location(
-                name=place.name,
-                address=place.address,
-                locality=place.locality,
-                postcode=place.postcode,
-                phones=place.phones,
-                sources=sorted(
-                    {
-                        f"{item['dataset']} ({item.get('license') or 'license not stated'})"
-                        for item in place.source_attribution
-                        if item.get("dataset")
-                    }
-                ),
-            )
-            for place in places
-        ],
+        locations=[_location(place) for place in places],
         socials=sorted({url for place in places for url in place.socials}),
         discovery_channels=candidate.discovery_channels,
         interest=candidate.interest,
         score=RecommendationResult.model_validate(
             {name: getattr(card, name) for name in RecommendationResult.model_fields}
         ),
-        gates=[
-            GateLine(
-                name=label(row.gate),
-                kind=focus.gates[row.gate].kind,
-                question=focus.gates[row.gate].question,
-                result=row.result,
-                basis=row.basis,
-                rationale=row.rationale,
-                adjustments=row.adjustments,
-                claim_ids=row.claim_ids,
-            )
-            for row in gates
-        ],
-        dimensions=[
-            DimensionLine(
-                name=label(row.dimension),
-                question=focus.dimensions[row.dimension].question,
-                weight=focus.dimensions[row.dimension].weight,
-                grade=row.grade,
-                anchor=(
-                    None
-                    if row.grade is None
-                    else focus.dimensions[row.dimension].anchors[row.grade]
-                ),
-                strength=row.strength,
-                rationale=row.rationale,
-                adjustments=row.adjustments,
-                claim_ids=row.claim_ids,
-            )
-            for row in grades
-        ],
+        gates=[_gate_line(row, focus.gates[row.gate]) for row in gates],
+        dimensions=[_dimension_line(row, focus.dimensions[row.dimension]) for row in grades],
         unknowns=what_we_do_not_know(
             focus,
             [GateOutcome.model_validate(row, from_attributes=True) for row in gates],
@@ -298,6 +169,49 @@ def _lead(
     )
 
 
+def _location(place: Place) -> Location:
+    datasets = {
+        f"{item['dataset']} ({item.get('license') or 'license not stated'})"
+        for item in place.source_attribution
+        if item.get("dataset")
+    }
+    return Location(
+        name=place.name,
+        address=place.address,
+        locality=place.locality,
+        postcode=place.postcode,
+        phones=place.phones,
+        sources=sorted(datasets),
+    )
+
+
+def _gate_line(row: GateResult, gate: GateConfig) -> GateLine:
+    return GateLine(
+        name=label(row.gate),
+        kind=gate.kind,
+        question=gate.question,
+        result=row.result,
+        basis=row.basis,
+        rationale=row.rationale,
+        adjustments=row.adjustments,
+        claim_ids=row.claim_ids,
+    )
+
+
+def _dimension_line(row: DimensionGrade, dimension: DimensionConfig) -> DimensionLine:
+    return DimensionLine(
+        name=label(row.dimension),
+        question=dimension.question,
+        weight=dimension.weight,
+        grade=row.grade,
+        anchor=None if row.grade is None else dimension.anchors[row.grade],
+        strength=row.strength,
+        rationale=row.rationale,
+        adjustments=row.adjustments,
+        claim_ids=row.claim_ids,
+    )
+
+
 def _reasons(card: Scorecard) -> list[str]:
     """Why a lead is not recommended, in words. After a failed gate nothing else was assessed."""
     blockers = card.blockers
@@ -306,7 +220,7 @@ def _reasons(card: Scorecard) -> list[str]:
     return [item.replace(":", ": ").replace("_", " ") for item in blockers]
 
 
-def _places(session: Session, brand_id: uuid.UUID) -> list[Any]:
+def _places(session: Session, brand_id: uuid.UUID) -> list[Place]:
     links = session.scalars(
         select(BrandPlace)
         .where(BrandPlace.brand_id == brand_id)

@@ -41,7 +41,8 @@ Run everything from the repository root.
 2. `cp .env.example .env`, then set `ANTHROPIC_API_KEY` and `DATABASE_URL`. For the local database below, use `postgresql://user:password@localhost:5432/zovi`.
 3. `docker compose -f deploy/docker-compose.yml up -d postgres`
 4. `make prospector-migrate`
-5. `uv run prospector check` confirms the config, prices, database and key without spending anything.
+5. `uv run prospector sync` fetches the reference data described below. It is free and takes a few minutes the first time.
+6. `uv run prospector check` confirms the config, prices, database and key without spending anything.
 
 `PROSPECTOR_OPERATOR_CONTACT` is optional. If you set it, every website that is visited sees it.
 
@@ -64,11 +65,12 @@ This discovers, screens and investigates, then writes the report to `agents/mna_
 | Command | What it does | Paid |
 |---|---|---|
 | `check` | Checks the setup | no |
+| `sync` | Fetches reference data that is missing. `--refresh` fetches all of it again | no |
 | `discover` | Finds businesses in Overture Maps and web search. `--free` uses map data only | yes |
 | `screen` | Reads home pages and drops clear mismatches | yes |
 | `run` | Investigates queued businesses. `--dry-run` shows the plan and the most it can cost | yes |
 | `run-one` | Researches one business from its website | yes |
-| `prospect` | Runs all the steps | yes |
+| `prospect` | Runs all the steps, `sync` included | yes |
 | `report` | Writes the report again | no |
 | `calls` | Lists model calls that were cut off, and allows a retry | no |
 
@@ -81,7 +83,34 @@ This discovers, screens and investigates, then writes the report to `agents/mna_
 
 ## Change the target
 
-A campaign in `config/campaigns/` joins a focus (sector, gates and rubric) with a geography. Add YAML files for a new sector or place and pass `--campaign <name>`. No code change is needed, and a test runs a second sector and state to prove it. `config/sources.yaml` holds the blocked sites, shared hosts and franchise list.
+A campaign in `config/campaigns/` joins a focus (sector, gates and rubric) with a geography. Add YAML files for a new sector or place and pass `--campaign <name>`. No code change is needed, and a test runs a second sector and state to prove it. `config/sources.yaml` holds the blocked sites, the data sources and their thresholds. Run `prospector sync` after changing a region or a source.
+
+## Reference data
+
+Config holds choices. Facts about the world are not kept in this repository: `prospector sync` derives them from public sources and stores them in the database (`prospector.reference_sets`).
+
+| Data | Derived from | Used to |
+|---|---|---|
+| Outline of the region | Overture Maps divisions | Keep only places inside the region |
+| Chains | Websites that at least 25 listings share under one name, in the region and 8° around it | Drop chain locations before any paid step |
+| Shared hosts | Websites that listings with unrelated names share, such as booking tools | Avoid merging unrelated businesses |
+| Website tools | The open [webappanalyzer](https://github.com/enthec/webappanalyzer) catalogue | Name the tools a website uses |
+
+Smaller chains are left to the home-page check. The thresholds are in `config/sources.yaml`.
+
+## Code map
+
+| Path in `src/prospector/` | What it holds |
+|---|---|
+| `cli.py`, `runner.py` | Commands, and running a campaign |
+| `reference.py`, `sources/` | Reference data, and everything read from outside |
+| `discovery/`, `resolve/` | Finding businesses, and the rules that group them into brands |
+| `graph.py`, `nodes.py`, `tools.py` | The investigation of one business |
+| `steps/` | Screening, checking, grading, scoring, challenge and brief |
+| `evidence/` | Quotes, origins, freshness, conflicts and ownership rules |
+| `llm/` | Model calls: provider, costs and limits, call log |
+| `report/` | The lead report |
+| `db/` | Tables, sessions and stored results |
 
 ## Test and lint
 

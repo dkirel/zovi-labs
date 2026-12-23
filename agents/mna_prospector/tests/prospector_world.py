@@ -14,17 +14,24 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import shapely
 
 from prospector.config import ResolvedConfig, load_config
 from prospector.db.models import Base
 from prospector.db.session import SessionFactory, make_engine, make_session_factory
-from prospector.llm import CostMeter, ModelGateway, ProviderReply, ProviderRequest, Usage
+from prospector.llm.costs import CostMeter
+from prospector.llm.gateway import ModelGateway
+from prospector.llm.provider import ProviderReply, ProviderRequest, Usage
+from prospector.reference import DomainUse, ReferenceData, build_reference
 from prospector.services import Services
 from prospector.sources.documents import DocumentStore
 from prospector.sources.fetch import Fetcher
+from prospector.sources.overture import Region
+from prospector.sources.technologies import Technology
 
 FIXTURES = Path(__file__).parent / "fixtures"
 FIXTURE_CONFIG = FIXTURES / "config"
+REGION_BOX = (-98.0, 30.1, -97.4, 30.6)
 NOW = datetime(2026, 11, 15, 12, tzinfo=UTC)
 FILLER = "The room is bright and the staff are kind to everyone who walks in. " * 8
 
@@ -270,12 +277,28 @@ def make_sessions(path: Path) -> SessionFactory:
     return make_session_factory(engine)
 
 
+def make_reference(config: ResolvedConfig) -> ReferenceData:
+    """A square region, one chain, one site builder and one known tool."""
+    return build_reference(
+        Region(shapely.box(*REGION_BOX).wkb),
+        [
+            DomainUse(
+                domain="burgerbarn.com", name="Burger Barn Express", listings=60, name_share=1
+            ),
+            DomainUse(domain="sitebuilder.com", name="Oak", listings=900, name_share=0.02),
+        ],
+        [Technology(name="Stripe", category="Payment processors", domains=["stripe.com"])],
+        config.sources,
+    )
+
+
 def make_services(
     sessions: SessionFactory,
     provider: FakeProvider,
     web: Web,
     *,
     config: ResolvedConfig | None = None,
+    reference: ReferenceData | None = None,
     max_cost: float = 50,
 ) -> Services:
     config = config or load_config("diners", FIXTURE_CONFIG)
@@ -290,6 +313,7 @@ def make_services(
         sessions=sessions,
         gateway=ModelGateway(provider, sessions, config.models, CostMeter("command", max_cost)),
         documents=DocumentStore(fetcher, sessions, config.sources.fetch.cache_days, lambda: NOW),
+        reference=reference or make_reference(config),
         now=lambda: NOW,
     )
 

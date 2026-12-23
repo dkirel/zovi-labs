@@ -16,10 +16,12 @@ from sqlalchemy.orm import Session
 from prospector.config import ResolvedConfig
 from prospector.db.models import Brand, BrandPlace, Campaign, Candidate, Run
 from prospector.graph import RECURSION_LIMIT
-from prospector.llm import BudgetExceededError, ProviderSetupError, spent_so_far
+from prospector.llm.costs import spent_so_far
+from prospector.llm.errors import BudgetExceededError, ProviderSetupError
 from prospector.prompting import prompt_versions
+from prospector.resolve.match import own_domain
 from prospector.services import Services
-from prospector.sources.urls import host_matches, host_of, normalize_url, registrable_domain
+from prospector.sources.urls import normalize_url, registrable_domain
 from prospector.status import OUTCOMES, transition
 from prospector.steps.priority import QueueItem, investigation_order
 from workflows_shared.logging import get_logger
@@ -57,11 +59,9 @@ def get_campaign(session: Session, config: ResolvedConfig) -> Campaign:
 def queue_url(services: Services, url: str, name: str | None = None) -> uuid.UUID:
     """Queue one business by its website, creating the brand and candidate when new."""
     website = normalize_url(url)
-    host = host_of(website)
-    shared = host_matches(host, services.config.sources.shared_hosts)
-    domain = None if shared else registrable_domain(website)
-    if not host or (domain is None and not shared):
+    if registrable_domain(website) is None:
         raise ValueError(f"{url!r} is not a public website address")
+    domain = own_domain(website, services.reference.shared_hosts)
     with services.sessions.begin() as session:
         campaign = get_campaign(session, services.config)
         same = Brand.primary_domain == domain if domain else Brand.website == website

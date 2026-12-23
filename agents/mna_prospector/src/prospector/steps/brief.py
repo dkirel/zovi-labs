@@ -5,31 +5,32 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 
 from prospector.config import FocusConfig
+from prospector.schemas import StrictModel
 from prospector.steps.challenge import require_known
-from prospector.steps.grade import DimensionOutcome, GateOutcome, StrictResponse
+from prospector.steps.grade import DimensionOutcome, GateOutcome
 
 MAX_REASONS = 3
 FOUNDER_QUESTIONS = 3
 WILLINGNESS_TO_SELL = "Willingness to sell: not assessed"
 
 
-class CitedText(StrictResponse):
+class CitedText(StrictModel):
     text: str
     claim_ids: list[str]
 
 
-class Trigger(StrictResponse):
+class Trigger(StrictModel):
     text: str
     when: str
     claim_ids: list[str]
 
 
-class FounderQuestion(StrictResponse):
+class FounderQuestion(StrictModel):
     text: str
     serves: str
 
 
-class BriefResponse(StrictResponse):
+class BriefResponse(StrictModel):
     bottom_line: CitedText
     what_it_sells: CitedText
     locations: CitedText

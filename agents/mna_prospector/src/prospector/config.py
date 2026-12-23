@@ -9,19 +9,14 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
+from prospector.schemas import StrictModel
 from prospector.settings import ProspectorSettings
 
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
 DEFAULT_CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
-
-
-class StrictModel(BaseModel):
-    """Base for validated configuration records."""
-
-    model_config = ConfigDict(extra="forbid")
 
 
 class RecommendationPolicy(StrictModel):
@@ -173,36 +168,12 @@ class FocusConfig(StrictModel):
         return self
 
 
-class BoundingBox(StrictModel):
-    west: float = Field(ge=-180, le=180)
-    south: float = Field(ge=-90, le=90)
-    east: float = Field(ge=-180, le=180)
-    north: float = Field(ge=-90, le=90)
-
-    @model_validator(mode="after")
-    def ordered_bounds(self) -> BoundingBox:
-        if self.west >= self.east or self.south >= self.north:
-            raise ValueError("bounding box must have west < east and south < north")
-        return self
-
-
-class BoundarySource(StrictModel):
-    publisher: str = Field(min_length=1)
-    version_or_date: str = Field(min_length=1)
-    url: str = Field(min_length=1)
-    license: str = Field(min_length=1)
-
-
 class GeographyConfig(StrictModel):
     version: int = Field(ge=1)
     name: str = Field(min_length=1)
     country: str = Field(min_length=2, max_length=2)
     region: str = Field(min_length=1)
     place_names: list[str]
-    bbox: BoundingBox
-    boundary_file: str | None = None
-    boundary_source: BoundarySource | None = None
-    boundary_tolerance_km: float = Field(default=0, ge=0)
     registries: list[str]
 
 
@@ -254,9 +225,15 @@ class MatchingConfig(StrictModel):
     max_model_calls: int = Field(ge=0)
 
 
-class FranchiseConfig(StrictModel):
-    names: list[str] = Field(default_factory=list)
-    domains: list[str] = Field(default_factory=list)
+class ChainsConfig(StrictModel):
+    margin_degrees: float = Field(ge=0)
+    min_locations: int = Field(ge=2)
+    min_name_share: float = Field(gt=0, le=1)
+
+
+class TechnologiesConfig(StrictModel):
+    url: str = Field(min_length=1)
+    categories: list[str] = Field(min_length=1)
 
 
 class SourcesConfig(StrictModel):
@@ -264,8 +241,8 @@ class SourcesConfig(StrictModel):
     fetch: FetchConfig
     overture: OvertureConfig
     matching: MatchingConfig
-    shared_hosts: list[str]
-    franchises: FranchiseConfig
+    chains: ChainsConfig
+    technologies: TechnologiesConfig
 
 
 class ResolvedConfig(StrictModel):

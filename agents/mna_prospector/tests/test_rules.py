@@ -6,15 +6,20 @@ import re
 from pathlib import Path
 
 import pytest
+import shapely
+from prospector_world import REGION_BOX, make_reference
 
-from prospector.config import SourcesConfig, load_config
+from prospector.config import load_config
 from prospector.db.models import Candidate
+from prospector.reference import DomainUse, build_reference
 from prospector.resolve.match import (
+    Chain,
+    ChainIndex,
     compare,
-    franchise_match,
     hosts_many_businesses,
     make_record,
 )
+from prospector.sources.overture import Region
 from prospector.status import TRANSITIONS, InvalidTransitionError, transition
 from prospector.steps.priority import QueueItem, gate_questions, investigation_order, open_questions
 
@@ -45,15 +50,15 @@ def test_no_sector_or_place_is_named_in_the_code() -> None:
     assert found == []
 
 
-def test_only_llm_module_imports_the_provider_client() -> None:
+def test_only_the_llm_package_imports_the_provider_client() -> None:
     sends = [
-        path.name
+        str(path.relative_to(ROOT / "src" / "prospector"))
         for path in (ROOT / "src").rglob("*.py")
         if re.search(
             r"messages\.(create|stream|parse)|anthropic\.(Async)?Anthropic", path.read_text()
         )
     ]
-    assert sends == ["llm.py"]
+    assert sends == ["llm/provider.py"]
 
 
 def test_status_changes_follow_the_workflow() -> None:
@@ -86,7 +91,7 @@ def test_investigation_order_keeps_an_exploration_sample() -> None:
 
 def _match(left: tuple[str, str | None, str, str], right: tuple[str, str | None, str, str]) -> str:
     records = [
-        make_record(key, name, site, [phone], address, "Town", ["sitebuilder.com"])
+        make_record(key, name, site, [phone], address, "Town", {"sitebuilder.com"})
         for key, (name, site, phone, address) in (("a", left), ("b", right))
     ]
     return compare(records[0], records[1], 92, 80)[0]
@@ -103,11 +108,45 @@ def test_brands_are_merged_on_evidence_not_on_names() -> None:
     assert _match(("Oak Cafe", None, phone, ""), ("Oak Cafe", None, other, "")) == "review"
 
 
-def test_listed_chains_are_recognised() -> None:
-    sources: SourcesConfig = FIXTURE.sources
-    assert franchise_match("Burger Barn Express - Lamar", None, sources.franchises)
-    assert franchise_match("Anything", "https://www.burgerbarn.com/x", sources.franchises)
-    assert franchise_match("Burger Barnyard", None, sources.franchises) is None
+def test_chains_are_recognised_by_website_and_name() -> None:
+    reference = make_reference(FIXTURE)
+
+    def chain(name: str, website: str | None = None) -> bool:
+        return reference.chains.find(name, website, reference.shared_hosts) is not None
+
+    assert chain("Burger Barn Express - Lamar")
+    assert chain("Burger Barn Express", "https://burgers.sitebuilder.com")
+    assert chain("Anything", "https://www.burgerbarn.com/x")
+    assert not chain("Burger Barnyard")
+    # A location with a website of its own.
+    assert chain("Burger Barn Express", "https://burgerbarn-lamar.com")
+    # An independent business with its own website is not dropped for its name.
+    assert not chain("Burger Barn Express", "https://otherburgers.com")
+
+
+def test_a_short_chain_name_must_match_exactly() -> None:
+    chains = ChainIndex([Chain("oakgrill.com", "Oak Grill", 40)])
+    assert chains.find("Oak Grill", None, ())
+    assert chains.find("Oak Grill Supply", None, ()) is None
+    assert chains.find("Oak Grill Lamar", "oakgrill-lamar.com", ())
+
+
+def test_one_name_makes_a_chain_and_many_make_a_shared_host() -> None:
+    domains = [
+        DomainUse(domain="chain.com", name="Oak Grill", listings=25, name_share=0.5),
+        DomainUse(domain="small.com", name="Elm Grill", listings=24, name_share=1),
+        DomainUse(domain="software.com", name="Dr. Day", listings=900, name_share=0.45),
+        DomainUse(domain="links.com", name="Pier", listings=10, name_share=0.1),
+    ]
+    region = Region(shapely.box(*REGION_BOX).wkb)
+    reference = build_reference(region, domains, [], FIXTURE.sources)
+    found = {
+        item.domain
+        for item in domains
+        if reference.chains.find("x", item.domain, reference.shared_hosts)
+    }
+    assert found == {"chain.com"}
+    assert reference.shared_hosts == {"links.com", "socialsite.example.com"}
 
 
 def test_platforms_are_told_apart_from_brands_with_many_sites() -> None:

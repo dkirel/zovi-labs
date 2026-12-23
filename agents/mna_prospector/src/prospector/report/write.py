@@ -9,7 +9,7 @@ from typing import Any
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
-from prospector.leads import SECTIONS, LeadRecord, LeadReport
+from prospector.report.models import SECTIONS, LeadRecord, LeadReport
 
 TEMPLATES = Path(__file__).with_name("templates")
 

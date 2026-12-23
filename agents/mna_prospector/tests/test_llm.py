@@ -13,28 +13,23 @@ from prospector_world import FIXTURE_CONFIG, make_sessions
 from pydantic import BaseModel
 from sqlalchemy import select
 
-import prospector.llm as llm
+import prospector.llm.provider as provider_module
 from prospector.config import ModelConfig, load_config
 from prospector.db.models import ModelCall
 from prospector.db.session import SessionFactory
-from prospector.llm import (
-    AnthropicProvider,
+from prospector.llm.costs import CostMeter, check_pricing
+from prospector.llm.errors import (
     BudgetExceededError,
-    CallContext,
-    CostMeter,
     IndeterminateCallError,
     InvalidAnswerError,
     ModelCallError,
-    ModelGateway,
     PricingError,
     ProviderAmbiguousError,
     ProviderRejectedError,
-    ProviderReply,
-    ProviderRequest,
     ProviderSetupError,
-    Usage,
-    check_pricing,
 )
+from prospector.llm.gateway import CallContext, ModelGateway
+from prospector.llm.provider import AnthropicProvider, ProviderReply, ProviderRequest, Usage
 
 
 class Answer(BaseModel):
@@ -176,7 +171,7 @@ def test_old_or_missing_prices_stop_paid_work(models: ModelConfig) -> None:
 def anthropic_provider(
     handler: Callable[[httpx2.Request], httpx2.Response], monkeypatch: pytest.MonkeyPatch
 ) -> AnthropicProvider:
-    monkeypatch.setattr(llm.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(provider_module.time, "sleep", lambda seconds: None)
     provider = AnthropicProvider("test-key", max_attempts=2)
     client = httpx2.Client(transport=httpx2.MockTransport(handler))
     provider._client = provider._client.with_options(http_client=client)
