@@ -1,0 +1,17 @@
+version: 1
+fetch:
+  blocked_domains: [socialsite.example.com]
+  requests_per_second_per_domain: 1
+  timeout_seconds: 5
+  max_bytes: 200000
+  cache_days: 14
+overture:
+  release: "2026-11-01.0"
+  path: places-{release}.parquet
+  min_confidence: 0.5
+  excluded_operating_status: [permanently_closed]
+matching: {merge_threshold: 92, review_threshold: 80, max_model_calls: 5}
+shared_hosts: [sitebuilder.com]
+franchises:
+  names: [Burger Barn Express]
+  domains: [burgerbarn.com]

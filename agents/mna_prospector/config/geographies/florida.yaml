@@ -9,5 +9,12 @@ bbox:
   east: -80.03
   north: 31.01
 boundary_file: boundaries/florida.geojson
-boundary_source: null
+boundary_source:
+  publisher: US Census Bureau cartographic boundary files, redistributed by us-atlas 3.0.1
+  version_or_date: 2017 edition, 1:10,000,000, simplified
+  url: https://www.npmjs.com/package/us-atlas/v/3.0.1
+  license: Public domain data; us-atlas packaging is ISC
+# The simplified coastline cuts off some beachfront addresses. A point this close to the boundary
+# is kept only when its own address also names the region.
+boundary_tolerance_km: 2.5
 registries: [fl_sunbiz]

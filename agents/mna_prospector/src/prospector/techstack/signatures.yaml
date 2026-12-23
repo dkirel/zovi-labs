@@ -1,0 +1,43 @@
+# Third-party hosts that show a tool is in use. Matched against scripts, frames, stylesheets and
+# outgoing links. Categories are generic; add tools here, not in code.
+booking and scheduling:
+  Mindbody: [mindbodyonline.com, healcode.com, mindbody.io]
+  Mariana Tek: [marianatek.com, marianaiframes.com]
+  Momence: [momence.com]
+  Arketa: [arketa.co, arketa.com]
+  WellnessLiving: [wellnessliving.com]
+  Zen Planner: [zenplanner.com]
+  Glofox: [glofox.com]
+  Walla: [hellowalla.com]
+  Vagaro: [vagaro.com]
+  Booker: [booker.com]
+  Boulevard: [joinblvd.com, blvd.co]
+  Zenoti: [zenoti.com]
+  Acuity Scheduling: [acuityscheduling.com]
+  Calendly: [calendly.com]
+  Fresha: [fresha.com]
+  Square Appointments: [squareup.com, square.site]
+  OpenTable: [opentable.com]
+  Resy: [resy.com]
+  Tock: [exploretock.com]
+  Toast: [toasttab.com]
+website and store:
+  Squarespace: [squarespace.com, squarespace-cdn.com, sqspcdn.com]
+  Wix: [wix.com, wixstatic.com, parastorage.com]
+  Shopify: [shopify.com, cdn.shopify.com, myshopify.com, shopifycdn.net]
+  Webflow: [webflow.com, website-files.com]
+  WordPress.com: [wp.com]
+marketing and customer messages:
+  Klaviyo: [klaviyo.com]
+  Mailchimp: [mailchimp.com, list-manage.com, chimpstatic.com]
+  HubSpot: [hubspot.com, hs-scripts.com, hsforms.net]
+  Attentive: [attn.tv, attentivemobile.com]
+  Podium: [podium.com]
+  Intercom: [intercom.io, intercomcdn.com]
+payments:
+  Stripe: [stripe.com]
+  PayPal: [paypal.com, paypalobjects.com]
+analytics and advertising:
+  Google Tag Manager or Analytics: [googletagmanager.com, google-analytics.com]
+  Meta Pixel: [connect.facebook.net]
+  Hotjar: [hotjar.com]

@@ -1,0 +1,9 @@
+version: 1
+name: travis_county
+country: US
+region: TX
+place_names: [Austin, Pflugerville]
+bbox: {west: -98.2, south: 30.0, east: -97.3, north: 30.7}
+boundary_file: boundaries/box.geojson
+boundary_tolerance_km: 2
+registries: []

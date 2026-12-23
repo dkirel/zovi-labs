@@ -1,0 +1,46 @@
+version: 1
+pricing_review_days: 90
+search_tool:
+  version: web_search_20260318
+  price_usd_per_request: 0.01
+  as_of: 2026-11-01
+  source_url: https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool
+roles:
+  search: claude-haiku-5-5
+  extract: claude-haiku-5-5
+  screen: claude-haiku-5-5
+  match: claude-haiku-5-5
+  investigate: claude-sonnet-5-6
+  verify: claude-sonnet-5-6
+  grade: claude-sonnet-5-6
+  challenge: claude-opus-5-6
+  brief: claude-opus-5-6
+# Reasoning effort and the output ceiling (thinking included) for each role.
+efforts: {search: low, extract: low, screen: low, match: low, investigate: medium, verify: low, grade: high, challenge: high, brief: medium}
+max_output_tokens: {search: 2000, extract: 6000, screen: 3000, match: 2000, investigate: 6000, verify: 4000, grade: 12000, challenge: 12000, brief: 10000}
+# USD per million tokens. cache_write is the 5-minute rate.
+prices:
+  # Rates for prompts up to 100,000 tokens. A longer prompt costs five times as much, so the
+  # client refuses to send one.
+  claude-haiku-5-5:
+    as_of: 2026-11-01
+    source_url: https://platform.claude.com/docs/en/about-claude/pricing
+    input_usd_per_million: 0.10
+    output_usd_per_million: 0.50
+    cache_read_usd_per_million: 0.01
+    cache_write_usd_per_million: 0.125
+    max_prompt_tokens: 100000
+  claude-sonnet-5-6:
+    as_of: 2026-11-01
+    source_url: https://platform.claude.com/docs/en/about-claude/pricing
+    input_usd_per_million: 2.00
+    output_usd_per_million: 10.00
+    cache_read_usd_per_million: 0.10
+    cache_write_usd_per_million: 2.50
+  claude-opus-5-6:
+    as_of: 2026-11-01
+    source_url: https://platform.claude.com/docs/en/about-claude/pricing
+    input_usd_per_million: 4.00
+    output_usd_per_million: 20.00
+    cache_read_usd_per_million: 0.20
+    cache_write_usd_per_million: 5.00

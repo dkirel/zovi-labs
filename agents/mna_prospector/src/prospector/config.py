@@ -13,6 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from prospector.settings import ProspectorSettings
 
+Effort = Literal["low", "medium", "high", "xhigh", "max"]
+
 DEFAULT_CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
 
 
@@ -61,6 +63,9 @@ class CampaignConfig(StrictModel):
     geography: str = Field(min_length=1)
     max_recommendations: int = Field(ge=1)
     max_investigations: int = Field(ge=1)
+    max_screened: int = Field(default=300, ge=1)
+    exploration_share: float = Field(default=0.2, ge=0, le=1)
+    sample_seed: int = 7
 
 
 class GateConfig(StrictModel):
@@ -197,6 +202,7 @@ class GeographyConfig(StrictModel):
     bbox: BoundingBox
     boundary_file: str | None = None
     boundary_source: BoundarySource | None = None
+    boundary_tolerance_km: float = Field(default=0, ge=0)
     registries: list[str]
 
 
@@ -207,6 +213,7 @@ class ModelPrice(StrictModel):
     output_usd_per_million: float | None = Field(default=None, ge=0)
     cache_read_usd_per_million: float | None = Field(default=None, ge=0)
     cache_write_usd_per_million: float | None = Field(default=None, ge=0)
+    max_prompt_tokens: int | None = Field(default=None, ge=1)
 
 
 class SearchToolPrice(StrictModel):
@@ -220,8 +227,45 @@ class ModelConfig(StrictModel):
     version: int = Field(ge=1)
     pricing_review_days: int = Field(ge=1)
     roles: dict[str, str] = Field(min_length=1)
+    efforts: dict[str, Effort] = Field(default_factory=dict)
+    max_output_tokens: dict[str, int] = Field(default_factory=dict)
     prices: dict[str, ModelPrice]
     search_tool: SearchToolPrice
+
+
+class FetchConfig(StrictModel):
+    blocked_domains: list[str]
+    requests_per_second_per_domain: float = Field(gt=0, le=1)
+    timeout_seconds: float = Field(gt=0)
+    max_bytes: int = Field(ge=1)
+    cache_days: int = Field(ge=0)
+
+
+class OvertureConfig(StrictModel):
+    release: str = Field(min_length=1)
+    path: str = Field(min_length=1)
+    min_confidence: float = Field(ge=0, le=1)
+    excluded_operating_status: list[str]
+
+
+class MatchingConfig(StrictModel):
+    merge_threshold: float = Field(ge=0, le=100)
+    review_threshold: float = Field(ge=0, le=100)
+    max_model_calls: int = Field(ge=0)
+
+
+class FranchiseConfig(StrictModel):
+    names: list[str] = Field(default_factory=list)
+    domains: list[str] = Field(default_factory=list)
+
+
+class SourcesConfig(StrictModel):
+    version: int = Field(ge=1)
+    fetch: FetchConfig
+    overture: OvertureConfig
+    matching: MatchingConfig
+    shared_hosts: list[str]
+    franchises: FranchiseConfig
 
 
 class ResolvedConfig(StrictModel):
@@ -230,6 +274,8 @@ class ResolvedConfig(StrictModel):
     geography: GeographyConfig
     policy: PolicyConfig
     models: ModelConfig
+    sources: SourcesConfig
+    config_dir: Path
     config_hash: str
 
 
@@ -268,6 +314,7 @@ def load_config(campaign_name: str, config_dir: Path | None = None) -> ResolvedC
     )
     policy_data = PolicyConfig.model_validate(_read_yaml(root / "policy.yaml"))
     models_data = ModelConfig.model_validate(_read_yaml(root / "models.yaml"))
+    sources_data = SourcesConfig.model_validate(_read_yaml(root / "sources.yaml"))
     _validate_policy_tightening(focus_data, policy_data)
     policy_data = _apply_policy_overrides(focus_data, policy_data)
 
@@ -277,6 +324,7 @@ def load_config(campaign_name: str, config_dir: Path | None = None) -> ResolvedC
         "geography": geography_data.model_dump(mode="json"),
         "policy": policy_data.model_dump(mode="json"),
         "models": models_data.model_dump(mode="json"),
+        "sources": sources_data.model_dump(mode="json"),
     }
     digest = hashlib.sha256(
         json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -287,6 +335,8 @@ def load_config(campaign_name: str, config_dir: Path | None = None) -> ResolvedC
         geography=geography_data,
         policy=policy_data,
         models=models_data,
+        sources=sources_data,
+        config_dir=root,
         config_hash=digest,
     )
 
