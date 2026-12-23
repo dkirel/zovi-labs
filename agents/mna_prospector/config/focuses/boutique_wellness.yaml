@@ -1,0 +1,109 @@
+version: 1
+name: boutique_wellness
+thesis: >
+  Founder-owned wellness brands rooted in real-world connection and repeat
+  community, with the potential to become enduring platforms, where technology
+  strengthens the experience instead of replacing it.
+include:
+  - studio fitness (pilates, yoga, barre, strength, cycling, boxing)
+  - bathhouse, sauna, cold plunge, contrast therapy
+  - recovery and bodywork
+  - day spa, social wellness club
+exclude:
+  - med spas and clinics delivering licensed medical care
+  - franchise locations and corporate-owned chains
+  - hotel or residential amenities not open to the public
+  - online-only businesses
+discovery:
+  overture_taxonomy: []
+  search_templates:
+    - "best new {term} {place}"
+    - "{term} opening {place}"
+    - "{term} waitlist OR membership {place}"
+  search_terms: [pilates studio, yoga studio, bathhouse, sauna, recovery studio, wellness club]
+  max_searches: 60
+gates:
+  sector_fit:
+    kind: standard
+    question: Is the core business in the included list and outside the excluded list?
+    must_pass: true
+  physical_presence:
+    kind: standard
+    question: Does it operate at least one location open to customers?
+    must_pass: true
+  no_institutional_capital:
+    kind: ownership
+    ownership_scope: capital
+    question: Is there explicit evidence for or against institutional or strategic investors?
+    must_pass: false
+  control_feasible:
+    kind: ownership
+    ownership_scope: control
+    question: Is there explicit evidence that it is, or is not, independently owned?
+    must_pass: false
+dimensions:
+  brand_demand:
+    weight: 30
+    required: true
+    independent_from_grade: 3
+    min_strength: moderate
+    question: Do customers want this more than comparable options?
+    anchors:
+      0: Evidence of weak demand, such as demand-driven closures or persistent deep discounting
+      1: Evidence that the offer is interchangeable with nearby competitors
+      2: Evidence of distinct positioning or favorable local coverage
+      3: Clear excess demand, such as waitlists, sell-outs or premium pricing that holds
+      4: Several independent sources show sustained excess demand or category leadership
+  community:
+    weight: 25
+    independent_from_grade: 3
+    question: Is the business rooted in repeated, real-world connection?
+    anchors:
+      0: Evidence that the model is purely transactional
+      1: Community appears in marketing, and its described offer does not back it up
+      2: Regular events or memberships
+      3: Membership or ritual is central to the model, with outside corroboration
+      4: Members visibly organize around the brand, confirmed by several independent sources
+  platform_potential:
+    weight: 25
+    independent_from_grade: 4
+    question: Could this become an enduring multi-location platform?
+    anchors:
+      0: Evidence that it depends on one person or one unrepeatable site
+      1: Evidence of a failed or abandoned attempt to expand or standardize
+      2: Repeatable format, or additional revenue lines
+      3: Two or more sites operating, or a second announced with evidence
+      4: Multiple sites with consistent quality and a team beyond the founder
+  tech_leverage:
+    weight: 20
+    question: Would better technology strengthen the business without replacing the experience?
+    anchors:
+      0: Observed sophisticated, integrated stack
+      1: Observed modern stack with minor gaps
+      2: Observed standard tools, visibly disconnected
+      3: Observed friction in booking, retention, membership or payments
+      4: Several observed, costly gaps with an obvious path to fix them
+questions:
+  - id: ownership
+    serves: [no_institutional_capital, control_feasible]
+    ask: Which entity operates it, and is there explicit evidence of who owns or funded it?
+  - id: offer
+    serves: [sector_fit, physical_presence]
+    ask: What does it sell, where, and is it open now?
+  - id: demand
+    serves: [brand_demand]
+    ask: What independent evidence shows demand above comparable options?
+  - id: community
+    serves: [community]
+    ask: What shows repeated participation, not just marketing language?
+  - id: scale
+    serves: [platform_potential]
+    ask: How many sites are open, announced or closed, and who runs them?
+  - id: technology
+    serves: [tech_leverage]
+    ask: What tools are in use, and where is there visible friction?
+triggers:
+  - new location or lease
+  - senior operating hire
+  - founder transition or succession signal
+  - liquor, building or occupancy permit

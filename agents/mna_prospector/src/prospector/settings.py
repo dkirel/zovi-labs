@@ -1,0 +1,41 @@
+"""Prospector settings layered over the shared workspace settings."""
+
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field, field_validator
+from pydantic_settings import SettingsConfigDict
+
+from workflows_shared.settings import Settings
+
+
+class ProspectorSettings(Settings):
+    """Environment-backed configuration for the Prospector application."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    config_dir: Path | None = Field(default=None, validation_alias="PROSPECTOR_CONFIG_DIR")
+    checkpointer: Literal["sqlite", "postgres"] = Field(
+        default="sqlite", validation_alias="PROSPECTOR_CHECKPOINTER"
+    )
+    sqlite_checkpoint_path: Path = Field(
+        default=Path("agents/mna_prospector/data/checkpoints.sqlite"),
+        validation_alias="PROSPECTOR_SQLITE_CHECKPOINT_PATH",
+    )
+    pricing_review_days: int = Field(
+        default=90, ge=1, validation_alias="PROSPECTOR_PRICING_REVIEW_DAYS"
+    )
+    sec_user_agent: str | None = Field(default=None, validation_alias="PROSPECTOR_SEC_USER_AGENT")
+    operator_contact: str | None = Field(
+        default=None, validation_alias="PROSPECTOR_OPERATOR_CONTACT"
+    )
+
+    @field_validator("config_dir", mode="before")
+    @classmethod
+    def empty_config_dir_is_unset(cls, value: object) -> object:
+        """Treat `PROSPECTOR_CONFIG_DIR=` as unset; `Path("")` would mean the current directory."""
+        return None if value == "" else value

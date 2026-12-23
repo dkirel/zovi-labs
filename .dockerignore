@@ -11,3 +11,4 @@ pipelines/data
 pipelines/mlruns
 pipelines/mlartifacts
 pipelines/mlflow.db
+agents/mna_prospector/data

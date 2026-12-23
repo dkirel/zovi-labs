@@ -1,0 +1,6 @@
+version: 1
+name: v1
+focus: boutique_wellness
+geography: florida
+max_recommendations: 10
+max_investigations: 60

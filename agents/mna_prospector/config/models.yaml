@@ -1,0 +1,16 @@
+version: 1
+pricing_review_days: 90
+search_tool:
+  version: null
+  price_usd_per_request: null
+  as_of: null
+  source_url: https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool
+roles:
+  screen: claude-haiku-5-5
+  match: claude-haiku-5-5
+  investigate: claude-sonnet-5-6
+  verify: claude-sonnet-5-6
+  grade: claude-sonnet-5-6
+  challenge: claude-opus-5-6
+  brief: claude-opus-5-6
+prices: {}

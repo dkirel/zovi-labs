@@ -25,3 +25,6 @@ Tests must run without network access or API keys.
    (e.g. `"agents/<name>"`), then run `make setup`.
 3. Add a README (what it does, how to run it, how to test it) and a CI path filter
    in `.github/workflows/ci.yml`.
+## Current agents
+
+- [M&A Prospector](mna_prospector/README.md): evidence-driven acquisition research, built in milestones.
