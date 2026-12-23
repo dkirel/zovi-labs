@@ -27,7 +27,7 @@ from prospector.db.models import (
     Run,
     Scorecard,
 )
-from prospector.evidence.pack import effective_source_class, short_id
+from prospector.evidence.pack import copies_of_company_text, effective_source_class, short_id
 from prospector.steps.brief import WILLINGNESS_TO_SELL, label, what_we_do_not_know
 from prospector.steps.grade import DimensionOutcome, GateOutcome
 from prospector.steps.score import RecommendationResult, recommendation_sort_key
@@ -290,7 +290,7 @@ def _lead(
         conflicts=conflicts,
         reasons=_reasons(card),
         brief=brief.content_json if brief else None,
-        claims=_claims(session, brand),
+        claims=_claims(session, brand, config.policy.evidence.near_duplicate_similarity),
         run_id=str(run.id),
         config_hash=card.config_hash,
         researched_on=(run.ended_at or run.started_at).date(),
@@ -330,20 +330,21 @@ def _conflicts(session: Session, run_id: uuid.UUID) -> list[str]:
     ]
 
 
-def _claims(session: Session, brand: Brand) -> list[Source]:
+def _claims(session: Session, brand: Brand, copy_threshold: float) -> list[Source]:
     """Every checked claim. Unsupported ones stay visible in the data, with the reason."""
     rows = session.scalars(
         select(Claim)
         .where(Claim.brand_id == brand.id)
         .options(joinedload(Claim.document))
         .order_by(Claim.created_at, Claim.id)
-    )
+    ).all()
+    copies = copies_of_company_text(session, brand, [row.document for row in rows], copy_threshold)
     return [
         Source(
             id=short_id(row.id),
             statement=row.statement,
             quote=row.quote,
-            asserted_by=effective_source_class(row, brand),
+            asserted_by=effective_source_class(row, brand, copies),
             as_of=row.as_of,
             support=row.support,
             note=row.support_note,

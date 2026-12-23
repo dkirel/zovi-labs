@@ -41,6 +41,8 @@ logger = get_logger(__name__)
 PAGES_PER_SEARCH = 4
 MAX_PAGE_CHARS = 20_000
 WORKERS = 4
+# One failed search is skipped. Several in a row mean that the service is down.
+MAX_FAILED_SEARCHES_IN_A_ROW = 3
 
 
 class LeadItem(StrictResponse):
@@ -71,6 +73,7 @@ class DiscoveryReport:
 
     places: dict[str, int] = field(default_factory=dict)
     searches: int = 0
+    searches_failed: int = 0
     pages_read: int = 0
     pages_skipped: int = 0
     leads_by_anchor: dict[str, int] = field(default_factory=dict)
@@ -154,9 +157,20 @@ def _discover_leads(services: Services, campaign_id: uuid.UUID, report: Discover
     context = CallContext(stage="discover", scope=f"{campaign_id}:{services.today}")
     skip = config.sources.fetch.blocked_domains
     pages: dict[str, SearchPlan] = {}
+    failed_in_a_row = 0
     try:
         for plan in plans:
-            hits = services.gateway.search(plan.query, config.geography.country, context)
+            try:
+                hits = services.gateway.search(plan.query, config.geography.country, context)
+            except ModelCallError as error:
+                logger.warning("search %r skipped: %s", plan.query, error)
+                report.searches_failed += 1
+                failed_in_a_row += 1
+                if failed_in_a_row == MAX_FAILED_SEARCHES_IN_A_ROW:
+                    report.stopped_early = "web search keeps failing"
+                    break
+                continue
+            failed_in_a_row = 0
             report.searches += 1
             allowed = [hit for hit in hits if not host_matches(host_of(hit.url), skip)]
             for hit in allowed[:PAGES_PER_SEARCH]:

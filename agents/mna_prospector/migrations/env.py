@@ -73,6 +73,9 @@ def run_migrations_online() -> None:
         section,
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        # By default a role named like the schema gets that schema as its default one, which
+        # Alembic then reports without a name, so `include_name` would skip it.
+        connect_args={"options": "-csearch_path=public"},
     )
     with connectable.connect() as connection:
         connection.execute(text("CREATE SCHEMA IF NOT EXISTS prospector"))

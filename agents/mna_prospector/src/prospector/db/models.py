@@ -20,6 +20,7 @@ from sqlalchemy import (
     TypeDecorator,
     UniqueConstraint,
     Uuid,
+    false,
 )
 from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -113,6 +114,7 @@ class Document(Base):
     final_url: Mapped[str]
     fetched_at: Mapped[datetime]
     published_on: Mapped[date | None]
+    is_post: Mapped[bool] = mapped_column(default=False, server_default=false())
     title: Mapped[str | None]
     content_hash: Mapped[str]
     text: Mapped[str]

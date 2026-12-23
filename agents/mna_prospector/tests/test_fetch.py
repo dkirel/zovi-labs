@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from prospector.config import FetchConfig
-from prospector.sources.fetch import FetchBlockedError, Fetcher, FetchFailedError
+from prospector.sources.fetch import FetchBlockedError, Fetcher, FetchFailedError, is_post
 from prospector.sources.urls import normalize_url, registrable_domain
 
 PUBLIC = "93.184.216.34"
@@ -132,6 +132,23 @@ def test_requests_to_one_site_are_spaced_out() -> None:
     fetcher.fetch("https://site.com/b")
     # robots.txt goes first, then two pages, one second apart.
     assert sleeps == [1.0, 2.0]
+
+
+@pytest.mark.parametrize(
+    ("path", "markup", "expected"),
+    [
+        ("/blog/we-are-growing", "", True),
+        ("/2019/03/we-are-growing", "", True),
+        ("/we-are-growing", '<meta property="article:published_time" content="2019-03-01">', True),
+        ("/we-are-growing", '{"@type": "BlogPosting"}', True),
+        ("/", '<meta property="article:published_time" content="2019-03-01">', False),
+        ("/about-us", '<meta property="article:published_time" content="2019-03-01">', False),
+        ("/blog", '{"@type": "BlogPosting"}', False),
+        ("/downtown", '{"@type": "WebPage", "datePublished": "2019-03-01"}', False),
+    ],
+)
+def test_posts_are_told_apart_from_live_pages(path: str, markup: str, expected: bool) -> None:
+    assert is_post(markup, f"https://site.com{path}") is expected
 
 
 def test_url_helpers() -> None:

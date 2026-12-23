@@ -23,6 +23,7 @@ from prospector.llm import (
     CallContext,
     CostMeter,
     IndeterminateCallError,
+    InvalidAnswerError,
     ModelCallError,
     ModelGateway,
     PricingError,
@@ -98,6 +99,21 @@ def test_invalid_answers_get_one_corrected_retry(
     gateway = ModelGateway(Provider("no", "no"), sessions, models, CostMeter("command", 100))
     with pytest.raises(ModelCallError, match="no valid response"):
         ask(gateway, "another")
+
+
+def test_two_invalid_answers_do_not_block_a_later_retry(
+    models: ModelConfig, sessions: SessionFactory
+) -> None:
+    provider = Provider("no", "no", '{"value": 4}')
+    gateway = ModelGateway(provider, sessions, models, CostMeter("command", 100))
+    with pytest.raises(InvalidAnswerError):
+        ask(gateway)
+    assert ask(gateway).value == 4
+    assert len(provider.requests) == 3
+    # What the discarded answers cost still counts.
+    with sessions() as session:
+        stored = sum(session.scalars(select(ModelCall.cost_usd)))
+    assert stored == pytest.approx(gateway.meter.spent_usd)
 
 
 def test_a_call_that_could_break_the_limit_is_not_sent(

@@ -46,6 +46,10 @@ class ModelCallError(RuntimeError):
     """A model call that produced no usable result."""
 
 
+class InvalidAnswerError(ModelCallError):
+    """The model answered, but not in a usable form, and the corrected retry failed as well."""
+
+
 class ProviderRejectedError(ModelCallError):
     """The provider definitely did not run the request, so it is safe to send again."""
 
@@ -303,10 +307,14 @@ class ModelGateway:
     ) -> ResponseT:
         """Return a validated response, allowing one corrected retry.
 
+        A resumed run reuses a first invalid answer. Once both are invalid, a later request
+        starts afresh, because causes such as a refusal or a schema failure can pass.
+
         `check` raises `ValueError` for problems that a schema cannot express.
         """
         messages: list[dict[str, Any]] = [{"role": "user", "content": content}]
         error = ""
+        keys: list[str] = []
         for _ in range(2):
             reply, key = self._execute(
                 self._request(
@@ -317,6 +325,7 @@ class ModelGateway:
                 ),
                 context,
             )
+            keys.append(key)
             try:
                 if reply.stop_reason != "end_turn":
                     raise ValueError(f"response stopped early: {reply.stop_reason}")
@@ -335,7 +344,9 @@ class ModelGateway:
                         "Return a complete answer that fixes this.",
                     }
                 ]
-        raise ModelCallError(f"{role} returned no valid response: {error}")
+        for key in keys:
+            self._update(key, status="failed")
+        raise InvalidAnswerError(f"{role} returned no valid response: {error}")
 
     def turn(
         self,
@@ -427,14 +438,12 @@ class ModelGateway:
                     raise IndeterminateCallError(f"{error} (call {key[:12]})") from error
                 cost = self._cost(reply.usage, price)
                 settle(cost)
-                self._update(
+                self._complete(
                     key,
-                    status="completed",
-                    error=None,
+                    reply.usage,
+                    cost,
                     response_json={"content": reply.content, "stop_reason": reply.stop_reason},
-                    cost_usd=cost,
                     latency_ms=int((time.monotonic() - started) * 1000),
-                    **asdict(reply.usage),
                 )
         return reply, key
 
@@ -501,6 +510,18 @@ class ModelGateway:
             row.model = request.model
             row.prompt_version = request.prompt_version
             row.status = "pending"
+
+    def _complete(self, key: str, usage: Usage, cost: float, **values: Any) -> None:
+        """Store the reply. Cost and tokens add up, since a repeated request is paid for again."""
+        with self._sessions.begin() as session:
+            row = session.scalars(select(ModelCall).where(ModelCall.request_key == key)).one()
+            row.status = "completed"
+            row.error = None
+            row.cost_usd += cost
+            for name, count in asdict(usage).items():
+                setattr(row, name, getattr(row, name) + count)
+            for name, value in values.items():
+                setattr(row, name, value)
 
     def _update(self, key: str, **values: Any) -> None:
         with self._sessions.begin() as session:

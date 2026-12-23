@@ -37,6 +37,19 @@ _CHALLENGE = re.compile(
     re.IGNORECASE,
 )
 
+_POST_SECTIONS = frozenset(
+    {"blog", "blogs", "news", "press", "posts", "post", "articles", "stories", "journal", "updates"}
+)
+_LIVE_PAGE_WORDS = frozenset(
+    {"about", "contact", "pricing", "prices", "rates", "location", "locations", "hours", "team"}
+    | {"faq", "services", "book", "careers", "membership", "memberships", "franchise"}
+    | {"schedule", "shop", "home", "index"}
+)
+_ARTICLE_MARKUP = re.compile(
+    r"article:published_time|[\"']@type[\"']\s*:\s*\[?\s*[\"'](BlogPosting|NewsArticle|Article)[\"']",
+    re.IGNORECASE,
+)
+
 Resolver = Callable[[str], list[str]]
 
 
@@ -57,6 +70,7 @@ class Page:
     published_on: date | None
     links: list[dict[str, str]] = field(default_factory=list)
     asset_hosts: list[str] = field(default_factory=list)
+    is_post: bool = False
 
 
 def resolve_host(host: str) -> list[str]:
@@ -293,7 +307,25 @@ def parse_page(markup: str, url: str, final_url: str) -> Page:
         published_on=_parse_date(metadata.date if metadata else None),
         links=list(links.values()),
         asset_hosts=sorted(assets),
+        is_post=is_post(markup, final_url),
     )
+
+
+def is_post(markup: str, url: str) -> bool:
+    """True for a dated post or article, which speaks for its own day and not for today.
+
+    A publication date alone does not tell: site builders also put one on ordinary pages. So the
+    address decides where it can, and article markup only for the rest.
+    """
+    parts = [part for part in urlsplit(url).path.lower().split("/") if part]
+    if not parts or parts[-1] in _POST_SECTIONS:
+        return False
+    if any(part in _POST_SECTIONS or re.fullmatch(r"(19|20)\d\d", part) for part in parts[:-1]):
+        return True
+    words = re.split(r"[-_.]", parts[-1])
+    if len(words) <= 3 and _LIVE_PAGE_WORDS.intersection(words):
+        return False
+    return bool(_ARTICLE_MARKUP.search(markup))
 
 
 def _readable_text(tree: Any, markup: str) -> str:

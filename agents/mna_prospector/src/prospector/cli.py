@@ -139,7 +139,8 @@ def _discover(services: Services, overture_path: str | None, paid: bool) -> None
     for name, count in report.places.items():
         typer.echo(f"Places {name}: {count}")
     typer.echo(
-        f"Searches: {report.searches}, pages read: {report.pages_read}, "
+        f"Searches: {report.searches}, failed searches: {report.searches_failed}, "
+        f"pages read: {report.pages_read}, "
         f"pages skipped: {report.pages_skipped}"
     )
     for anchor, count in report.leads_by_anchor.items():

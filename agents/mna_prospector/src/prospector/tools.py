@@ -16,7 +16,7 @@ from prospector.db.models import Brand, Claim, Document
 from prospector.evidence.pack import is_company_page, short_id
 from prospector.evidence.quotes import quote_problem
 from prospector.evidence.types import ClaimType, SourceClass, TemporalKind
-from prospector.llm import CallContext, IndeterminateCallError, ModelCallError
+from prospector.llm import CallContext, ModelCallError
 from prospector.prompting import untrusted
 from prospector.services import Services
 from prospector.sources.fetch import FetchBlockedError, FetchFailedError, Page
@@ -160,17 +160,19 @@ class Toolbox:
                 self.calls_since_claim += 1
             output = self._handlers[name](arguments)
             result["content"] = output if isinstance(output, str) else json.dumps(output)
-        except IndeterminateCallError:
-            raise
         except (ToolError, ValidationError, ModelCallError) as error:
             result["content"] = str(error)
             result["is_error"] = True
         return result
 
     def _web_search(self, arguments: WebSearchInput) -> str:
-        hits = self._services.gateway.search(
-            arguments.query, self._services.config.geography.country, self._context
-        )
+        try:
+            hits = self._services.gateway.search(
+                arguments.query, self._services.config.geography.country, self._context
+            )
+        except ModelCallError as error:
+            # A search only finds leads, so losing one must not end the run.
+            raise ToolError("this search failed; try a different query or move on") from error
         blocked = self._services.config.sources.fetch.blocked_domains
         lines = [
             f"- {hit.title} | {hit.url} | {hit.page_age or 'no date'}"
@@ -289,8 +291,9 @@ class Toolbox:
         return {"claim_id": short_id(claim_id), "stored": True}
 
     def _as_of(self, document: Document) -> Any:
-        """A live company page or scan is true as of its fetch; anything else needs its own date."""
-        if document.source_type != "web" or is_company_page(document, self._brand):
+        """A scan or live company page is true as of its fetch. Anything else needs a date."""
+        live = is_company_page(document, self._brand) and not document.is_post
+        if document.source_type != "web" or live:
             return document.fetched_at.date()
         return document.published_on
 

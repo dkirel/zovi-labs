@@ -70,6 +70,7 @@ class DocumentStore:
                     source_type=source_type,
                 )
                 session.add(document)
+            document.is_post = page.is_post
             document.fetched_at = self._now()
             session.flush()
             return document

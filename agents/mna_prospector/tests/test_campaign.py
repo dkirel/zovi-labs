@@ -17,7 +17,17 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from langgraph.checkpoint.sqlite import SqliteSaver
-from prospector_world import GOOD, NEWS, NOW, OWNED, dining_world, make_services, make_sessions
+from prospector_world import (
+    FILLER,
+    GOOD,
+    NEWS,
+    NOW,
+    OWNED,
+    dining_world,
+    html,
+    make_services,
+    make_sessions,
+)
 from sqlalchemy import func, select, text
 
 from prospector.db.models import Brand, BrandPlace, Candidate, Claim, Lead, ModelCall, Place, Run
@@ -25,7 +35,7 @@ from prospector.db.session import SessionFactory, driver_url, make_engine, make_
 from prospector.export import write_report
 from prospector.graph import build_graph, postgres_checkpointer
 from prospector.leads import LeadRecord, build_report
-from prospector.llm import ProviderRequest, request_key
+from prospector.llm import ProviderAmbiguousError, ProviderRequest, request_key
 from prospector.runner import execute_run, investigate_queue, queue_url, start_run, unfinished_runs
 from prospector.services import Services
 from prospector.steps.discover import discover
@@ -291,6 +301,127 @@ def test_injected_instructions_change_nothing(tmp_path: Path) -> None:
         assert not any("perfect fit" in claim.statement for claim in session.scalars(select(Claim)))
         report = build_report(session, services.config, NOW)
     assert [item.grade for item in report.leads[0].dimensions] == [3, 2]
+
+
+def test_one_unusable_verdict_costs_only_its_claim(tmp_path: Path) -> None:
+    provider, web = dining_world()
+    original = provider._verify
+
+    def verify(request: ProviderRequest) -> dict[str, Any]:
+        answer = original(request)
+        if "Both counters use one short menu" in request.messages[0]["content"]:
+            answer["support"] = "partial"  # Without the narrower statement it needs.
+        return answer
+
+    provider.overrides["verify"] = verify
+    services = make_services(make_sessions(tmp_path / "app.db"), provider, web)
+    with _sqlite_graph(services, tmp_path / "graph.db") as graph:
+        run_id = start_run(services, queue_url(services, GOOD, "Lunas Tacos"), force_brief=False)
+        assert execute_run(services, graph, run_id).status == "recommended"
+    with services.sessions() as session:
+        claims = {claim.statement: claim for claim in session.scalars(select(Claim))}
+    bad = claims.pop("Both counters use one short menu")
+    assert bad.support == "unsupported"
+    assert (bad.support_note or "").startswith("not checked")
+    assert {claim.support for claim in claims.values()} == {"supported"}
+
+
+@pytest.mark.parametrize("failures", [1, 3])
+def test_failed_searches_do_not_stop_discovery(
+    tmp_path: Path, places_file: str, failures: int
+) -> None:
+    provider, web = dining_world()
+    services = make_services(make_sessions(tmp_path / "app.db"), provider, web)
+    services.config.focus.discovery.search_terms = ["a", "b", "c", "taqueria"]
+    services.config.focus.discovery.max_searches = 8
+    left = [failures]
+
+    def fail(request: ProviderRequest) -> None:
+        if request.role == "search" and left[0]:
+            left[0] -= 1
+            raise ProviderAmbiguousError("timed out")
+
+    provider.before_send = fail
+    report = discover(services, overture_path=places_file)
+    assert report.searches_failed == failures
+    assert report.brands_created > 0
+    assert (report.stopped_early is None) == (failures == 1)
+    assert (report.searches > 0) == (failures == 1)
+
+
+def test_an_old_company_post_is_not_current_evidence(tmp_path: Path) -> None:
+    provider, web = dining_world()
+    post = f"{GOOD}blog/our-story"
+    web.pages[post] = html(
+        "Our story", f"<p>We are fully owned by our founders.</p><p>{FILLER}</p>", "2019-03-01"
+    )
+    script = provider.scripts["Lunas Tacos"]
+    script.pages.append(post)
+    script.claims.append(
+        (
+            3,
+            "owners",
+            "Its founders own it",
+            "We are fully owned by our founders.",
+            "ownership_statement",
+            "self_reported",
+            "independent_owner",
+        )
+    )
+    script.gates["outside_money"] = "pass"
+    services = make_services(make_sessions(tmp_path / "app.db"), provider, web)
+    with _sqlite_graph(services, tmp_path / "graph.db") as graph:
+        run_id = start_run(services, queue_url(services, GOOD, "Lunas Tacos"), force_brief=False)
+        execute_run(services, graph, run_id)
+    with services.sessions() as session:
+        claims = {claim.question_id: claim for claim in session.scalars(select(Claim))}
+        [lead] = build_report(session, services.config, NOW).leads
+    assert str(claims["owners"].as_of) == "2019-03-01"
+    assert claims["basics"].as_of == NOW.date()
+    assert {gate.name: gate.result for gate in lead.gates}["Outside money"] == "unknown"
+
+
+@pytest.mark.parametrize("own_article", [False, True])
+def test_a_reprinted_company_text_is_not_independent(tmp_path: Path, own_article: bool) -> None:
+    provider, web = dining_world()
+    release = f"{GOOD}press/big-news"
+    web.pages[release] = web.pages[NEWS]
+    script = provider.scripts["Lunas Tacos"]
+    # The release itself backs no claim, so only the stored page shows where the text is from.
+    script.pages.append(release)
+    if own_article:
+        report = "https://austinpaper.com/review"
+        web.pages[report] = html(
+            "Review",
+            f"<p>We waited an hour for a table on Tuesday.</p><p>{'Good salsa and warm rooms. ' * 20}</p>",
+            "2026-10-02",
+        )
+        script.pages.append(report)
+        script.claims.append(
+            (
+                4,
+                "queue",
+                "A reviewer waited an hour",
+                "We waited an hour for a table on Tuesday.",
+                "demand_signal",
+                "independent",
+                "none",
+            )
+        )
+    services = make_services(make_sessions(tmp_path / "app.db"), provider, web)
+    with _sqlite_graph(services, tmp_path / "graph.db") as graph:
+        run_id = start_run(services, queue_url(services, GOOD, "Lunas Tacos"), force_brief=False)
+        result = execute_run(services, graph, run_id)
+    with services.sessions() as session:
+        [lead] = build_report(session, services.config, NOW).leads
+    pull = lead.dimensions[0]
+    asserted = {claim.statement: claim.asserted_by for claim in lead.claims}
+    assert asserted["The line runs around the block most weekends"] == "self_reported"
+    if own_article:
+        assert (pull.grade, pull.strength, result.status) == (3, "moderate", "recommended")
+    else:
+        assert (pull.grade, pull.strength) == (2, "weak")
+        assert result.status != "recommended"
 
 
 def test_report_files_hold_the_whole_lead(tmp_path: Path, places_file: str) -> None:

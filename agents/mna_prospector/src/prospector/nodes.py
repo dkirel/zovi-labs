@@ -30,7 +30,13 @@ from prospector.evidence.conflicts import Conflict
 from prospector.evidence.pack import EvidencePack, load_pack, short_id
 from prospector.evidence.quotes import quote_context
 from prospector.evidence.types import ClaimType, OwnershipSignal, SourceClass
-from prospector.llm import BudgetExceededError, CallContext, CostMeter, spent_so_far
+from prospector.llm import (
+    BudgetExceededError,
+    CallContext,
+    CostMeter,
+    InvalidAnswerError,
+    spent_so_far,
+)
 from prospector.prompting import load_prompt, sections, untrusted
 from prospector.services import Services
 from prospector.state import ProspectorState, Stage
@@ -232,7 +238,16 @@ class Nodes:
                 profile = self._profile(session, brand)
             if claim is None:
                 break
-            self._store_verdict(claim, self._verify_claim(claim, profile, state))
+            try:
+                verdict = self._verify_claim(claim, profile, state)
+            except InvalidAnswerError as error:
+                # An unchecked claim supports nothing, but the others are still good.
+                with self._services.sessions.begin() as session:
+                    row = session.get_one(Claim, claim.id)
+                    row.support = "unsupported"
+                    row.support_note = f"not checked: {error}"[:500]
+                continue
+            self._store_verdict(claim, verdict)
         with self._services.sessions.begin() as session:
             pack = self._pack(session, self._brand(session, state))
             self._store_conflicts(session, run_id, pack.conflicts)

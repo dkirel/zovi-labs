@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from urllib.parse import urlsplit
@@ -55,18 +55,41 @@ def is_company_page(document: Document, brand: Brand) -> bool:
     return path == own or path.startswith(f"{own}/")
 
 
-def effective_source_class(claim: Claim, brand: Brand) -> str:
+def copies_of_company_text(
+    session: Session, brand: Brand, documents: Iterable[Document], threshold: float
+) -> set[uuid.UUID]:
+    """Documents that reprint one of the brand's own stored pages, such as a press release.
+
+    Only the text is compared. A newspaper that reprints a release may also have its own
+    article, and that one stays independent.
+    """
+    site = brand.primary_domain or (host_of(brand.website) if brand.website else "")
+    if not site:
+        return set()
+    stored = session.scalars(
+        select(Document).where(Document.source_type == "web", Document.final_url.contains(site))
+    )
+    own = {page.id: page for page in stored if is_company_page(page, brand)}
+    pages = own | {document.id: document for document in documents}
+    groups = origin_groups(
+        [Source(str(key), str(key), page.text) for key, page in pages.items()], threshold
+    )
+    company_groups = {groups[str(key)] for key in own}
+    return {key for key in pages if key not in own and groups[str(key)] in company_groups}
+
+
+def effective_source_class(claim: Claim, brand: Brand, copies: Collection[uuid.UUID]) -> str:
     """Limit what a source class may be, whatever the models said.
 
-    A company's own site never counts as independent, and only an official site or a registry
-    record counts as government.
+    A company's own site or a copy of its text never counts as independent, and only an official
+    site or a registry record counts as government.
     """
     document = claim.document
     if document.source_type == "tech_scan":
         return "direct_observation"
     if document.source_type == "registry":
         return "government"
-    if is_company_page(document, brand):
+    if is_company_page(document, brand) or document.id in copies:
         return "self_reported"
     if claim.source_class == "government" and not host_of(document.final_url).endswith(".gov"):
         return "independent"
@@ -115,11 +138,19 @@ def load_pack(
         ],
         policy.near_duplicate_similarity,
     )
-    return build_pack([_view(row, brand, origins, policy, today) for row in rows])
+    copies = copies_of_company_text(
+        session, brand, documents.values(), policy.near_duplicate_similarity
+    )
+    return build_pack([_view(row, brand, origins, copies, policy, today) for row in rows])
 
 
 def _view(
-    row: Claim, brand: Brand, origins: Mapping[str, str], policy: EvidencePolicy, today: date
+    row: Claim,
+    brand: Brand,
+    origins: Mapping[str, str],
+    copies: Collection[uuid.UUID],
+    policy: EvidencePolicy,
+    today: date,
 ) -> ClaimView:
     value = row.value_json or {}
     return ClaimView.model_validate(
@@ -132,7 +163,7 @@ def _view(
             "quote": row.quote,
             "fact_key": value.get("key"),
             "fact_value": value.get("value"),
-            "source_class": effective_source_class(row, brand),
+            "source_class": effective_source_class(row, brand, copies),
             "ownership_signal": row.ownership_signal,
             "temporal_kind": row.temporal_kind,
             "as_of": row.as_of,
