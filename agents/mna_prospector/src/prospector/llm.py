@@ -69,6 +69,10 @@ class IndeterminateCallError(ModelCallError):
     """An earlier attempt may have been billed. An operator must allow the retry."""
 
 
+class WaitingCallError(IndeterminateCallError):
+    """The call was cut off earlier, and nothing was sent this time."""
+
+
 class PricingError(RuntimeError):
     """A price needed for a paid run is missing or too old."""
 
@@ -493,7 +497,7 @@ class ModelGateway:
                 ),
             )
         self._update(key, status="indeterminate")
-        raise IndeterminateCallError(
+        raise WaitingCallError(
             f"call {key[:12]} was interrupted and may have been billed; "
             "see `prospector calls` to allow a retry"
         )
@@ -510,6 +514,8 @@ class ModelGateway:
             row.model = request.model
             row.prompt_version = request.prompt_version
             row.status = "pending"
+            # If this attempt is cut off, an older answer must not be taken for its reply.
+            row.response_json = None
 
     def _complete(self, key: str, usage: Usage, cost: float, **values: Any) -> None:
         """Store the reply. Cost and tokens add up, since a repeated request is paid for again."""

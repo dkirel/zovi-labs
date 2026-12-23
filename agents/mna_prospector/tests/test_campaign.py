@@ -349,6 +349,25 @@ def test_failed_searches_do_not_stop_discovery(
     assert (report.searches > 0) == (failures == 1)
 
 
+def test_searches_cut_off_earlier_do_not_stop_a_later_run(tmp_path: Path, places_file: str) -> None:
+    provider, web = dining_world()
+    services = make_services(make_sessions(tmp_path / "app.db"), provider, web)
+    services.config.focus.discovery.search_terms = ["a", "b", "c", "taqueria"]
+    services.config.focus.discovery.max_searches = 8
+
+    def fail(request: ProviderRequest) -> None:
+        if request.role == "search":
+            raise ProviderAmbiguousError("timed out")
+
+    provider.before_send = fail
+    assert discover(services, overture_path=places_file).stopped_early
+
+    provider.before_send = None
+    report = discover(services, overture_path=places_file)
+    assert (report.searches, report.searches_failed) == (5, 3)
+    assert report.stopped_early is None
+
+
 def test_an_old_company_post_is_not_current_evidence(tmp_path: Path) -> None:
     provider, web = dining_world()
     post = f"{GOOD}blog/our-story"

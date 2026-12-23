@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from prospector.config import DiscoveryConfig, ResolvedConfig
 from prospector.db.models import Brand, BrandPlace, Campaign, Candidate, Document, Lead, Place
 from prospector.evidence.quotes import normalize_text, quote_problem
-from prospector.llm import BudgetExceededError, CallContext, ModelCallError
+from prospector.llm import BudgetExceededError, CallContext, ModelCallError, WaitingCallError
 from prospector.prompting import sections, untrusted
 from prospector.resolve.match import (
     Link,
@@ -165,7 +165,9 @@ def _discover_leads(services: Services, campaign_id: uuid.UUID, report: Discover
             except ModelCallError as error:
                 logger.warning("search %r skipped: %s", plan.query, error)
                 report.searches_failed += 1
-                failed_in_a_row += 1
+                # A search cut off in an earlier run says nothing about the service now.
+                if not isinstance(error, WaitingCallError):
+                    failed_in_a_row += 1
                 if failed_in_a_row == MAX_FAILED_SEARCHES_IN_A_ROW:
                     report.stopped_early = "web search keeps failing"
                     break

@@ -116,6 +116,19 @@ def test_two_invalid_answers_do_not_block_a_later_retry(
     assert stored == pytest.approx(gateway.meter.spent_usd)
 
 
+def test_a_released_call_that_is_cut_off_waits_for_the_operator(
+    models: ModelConfig, sessions: SessionFactory
+) -> None:
+    provider = Provider("no", "no", ProviderAmbiguousError("lost"))
+    gateway = ModelGateway(provider, sessions, models, CostMeter("command", 100))
+    with pytest.raises(InvalidAnswerError):
+        ask(gateway)
+    for _ in range(2):
+        with pytest.raises(IndeterminateCallError):
+            ask(gateway)
+    assert len(provider.requests) == 3
+
+
 def test_a_call_that_could_break_the_limit_is_not_sent(
     models: ModelConfig, sessions: SessionFactory
 ) -> None:
