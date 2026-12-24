@@ -17,6 +17,8 @@ Decision = Literal["same", "different", "review"]
 # A domain is judged by its listings' names only when there are enough of them to compare.
 MIN_LISTINGS_TO_JUDGE = 4
 SAME_FAMILY_NAME = 80
+MIN_BRAND_LENGTH = 3
+MIN_BRANDED_SHARE = 0.75
 MAX_SHARED_HOST_NAME_SHARE = 0.4
 MIN_WORDS_OF_CHAIN_NAME = 3
 
@@ -87,21 +89,48 @@ def compare(
     return "different", method, name / 100
 
 
-def name_share(names: Sequence[str]) -> float:
-    """The largest part of the names that are about the same."""
-    family = max(
+def name_share(domain: str, names: Sequence[str]) -> float:
+    """The largest part of a domain's listings that carry one brand's name."""
+    alike = max(
         sum(fuzz.token_set_ratio(name, other) >= SAME_FAMILY_NAME for other in names)
         for name in set(names)
     )
-    return family / len(names)
+    # A short brand name followed by a location looks unrelated to the next one, as in "Oak
+    # Downtown" and "Oak Riverside". The domain, such as oakcafe.com, shows that "Oak" is the brand.
+    brands = [_brand_in_domain(domain, name) for name in names]
+    named = max(
+        sum(other.startswith(brand) for other in brands) if brand else 0 for brand in set(brands)
+    )
+    # Some platforms list their own places next to their customers, so this needs a clear majority.
+    if named / len(names) < MIN_BRANDED_SHARE:
+        named = 0
+    return max(alike, named) / len(names)
 
 
-def hosts_many_businesses(names: Sequence[str]) -> bool:
+def _brand_in_domain(domain: str, name: str) -> str:
+    """The first words of the name that the domain also begins with, joined, or nothing."""
+    label = _label(domain)
+    words = name.split()
+    for length in range(len(words), 0, -1):
+        brand = "".join(words[:length])
+        if label.startswith(brand):
+            return brand if len(brand) >= MIN_BRAND_LENGTH and brand != "the" else ""
+    return ""
+
+
+def _label(domain: str) -> str:
+    return domain.partition(".")[0].replace("-", "")
+
+
+def hosts_many_businesses(domain: str, names: Sequence[str]) -> bool:
     """True when listings on one domain mostly have unrelated names.
 
     A brand's locations repeat its name. A booking tool's or site builder's customers do not.
     """
-    return len(names) >= MIN_LISTINGS_TO_JUDGE and name_share(names) < MAX_SHARED_HOST_NAME_SHARE
+    return (
+        len(names) >= MIN_LISTINGS_TO_JUDGE
+        and name_share(domain, names) < MAX_SHARED_HOST_NAME_SHARE
+    )
 
 
 def drop_shared_domains(records: Iterable[Record]) -> dict[str, Record]:
@@ -111,7 +140,7 @@ def drop_shared_domains(records: Iterable[Record]) -> dict[str, Record]:
     for record in by_key.values():
         if record.domain:
             names[record.domain].append(record.name)
-    shared = {domain for domain, listed in names.items() if hosts_many_businesses(listed)}
+    shared = {domain for domain, listed in names.items() if hosts_many_businesses(domain, listed)}
     return {
         key: replace(record, domain=None) if record.domain in shared else record
         for key, record in by_key.items()
@@ -150,26 +179,35 @@ class ChainIndex:
         self._by_domain = {chain.domain: chain for chain in chains}
         self._by_name = {normalize_name(chain.name): chain for chain in chains}
 
-    def find(self, name: str, website: str | None, shared_hosts: Collection[str]) -> Chain | None:
+    def find(
+        self,
+        name: str,
+        website: str | None,
+        shared_hosts: Collection[str],
+        towns: Collection[str] = (),
+    ) -> Chain | None:
+        """The chain, or None when unsure. `towns` are where the business has locations."""
         domain = own_domain(website, shared_hosts)
         if domain is None:
-            return self._named(name, MIN_WORDS_OF_CHAIN_NAME)
+            return self._named(name)
         if domain in self._by_domain:
             return self._by_domain[domain]
         # A location can have a website of its own, as in chain-springfield.com. Any other
         # website shows that a business only shares its name with the chain.
-        chain = self._named(name, 1)
-        return chain if chain and domain.startswith(chain.domain.partition(".")[0]) else None
+        chain = self._named(name, towns)
+        return chain if chain and _label(domain).startswith(_label(chain.domain)) else None
 
-    def _named(self, name: str, min_words: int) -> Chain | None:
+    def _named(self, name: str, towns: Collection[str] = ()) -> Chain | None:
         """The chain with this name. Chains often add a location to it: "Chain Name - Airport".
 
-        A shorter chain name than `min_words` must match exactly, since it is too likely to
-        begin the name of an unrelated business.
+        A short chain name is likely to begin an unrelated business's name, so only one of the
+        `towns` may follow it.
         """
         words = normalize_name(name).split()
+        places = {"", *(normalize_name(town) for town in towns)}
         for length in range(len(words), 0, -1):
             chain = self._by_name.get(" ".join(words[:length]))
-            if chain and (length >= min_words or length == len(words)):
+            rest = " ".join(words[length:])
+            if chain and (length >= MIN_WORDS_OF_CHAIN_NAME or rest in places):
                 return chain
         return None

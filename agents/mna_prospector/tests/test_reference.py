@@ -11,6 +11,7 @@ import pytest
 import shapely
 from prospector_world import FIXTURE_CONFIG, NOW, REGION_BOX, make_sessions
 
+import prospector.reference as reference_module
 from prospector.config import ResolvedConfig, load_config
 from prospector.reference import load_reference, sync_reference
 from prospector.sources.technologies import parse_technologies
@@ -108,6 +109,46 @@ def test_sync_derives_everything_once(
     assert catalogue.requests == requests
     sync(refresh=True)
     assert catalogue.requests == 2 * requests
+
+
+def test_a_local_sample_never_passes_for_the_full_data(
+    tmp_path: Path, overture: str, config: ResolvedConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        reference_module.logger, "warning", lambda text, *args: warnings.append(text % args)
+    )
+    sessions = make_sessions(tmp_path / "app.db")
+    transport = httpx.MockTransport(Catalogue())
+    full = config.model_copy(deep=True)
+    full.sources.overture.path = overture
+
+    sync_reference(sessions, full, NOW, overture_path=overture, transport=transport)
+    load_reference(sessions, full)
+    assert len(warnings) == 1
+    assert overture in warnings[0]
+
+    outcome = sync_reference(sessions, full, NOW, transport=transport)
+    assert outcome["region"] == "fetched"
+    assert outcome["domains"].startswith("fetched")
+    assert outcome["technologies"].startswith("up to date")
+    load_reference(sessions, full)
+    assert len(warnings) == 1
+
+
+def test_an_empty_result_is_not_stored(
+    tmp_path: Path, overture: str, config: ResolvedConfig
+) -> None:
+    place = tmp_path / "place.parquet"
+    duckdb.execute(
+        f"COPY (SELECT * FROM '{place}' LIMIT 1) TO '{tmp_path}/one.parquet' (FORMAT parquet)"
+    )
+    (tmp_path / "one.parquet").replace(place)
+    sessions = make_sessions(tmp_path / "app.db")
+    with pytest.raises(ValueError, match="found no domains"):
+        sync_reference(sessions, config, NOW, overture_path=overture)
+    with pytest.raises(ValueError, match="domains, technologies"):
+        load_reference(sessions, config)
 
 
 def test_a_domain_names_a_tool_only_when_it_is_clear_which() -> None:

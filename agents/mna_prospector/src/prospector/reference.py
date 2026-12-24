@@ -24,9 +24,13 @@ from prospector.schemas import StrictModel
 from prospector.sources.overture import Region, query_domains, query_region
 from prospector.sources.technologies import Technology, download_technologies
 from prospector.sources.urls import registrable_domain
+from workflows_shared.logging import get_logger
+
+logger = get_logger(__name__)
 
 # Rarer domains say too little to judge.
 MIN_LISTINGS = 10
+FROM_OVERTURE = ("region", "domains")
 
 
 class DomainUse(StrictModel):
@@ -80,6 +84,11 @@ def load_reference(sessions: SessionFactory, config: ResolvedConfig) -> Referenc
                 f"reference data is missing ({', '.join(missing)}); run `prospector sync` first"
             )
         content = {kind: row.content for kind, row in stored.items() if row}
+    if local := {item["source"] for item in content.values() if item.get("source")}:
+        logger.warning(
+            "reference data comes from %s; run `prospector sync` for the full data",
+            ", ".join(sorted(local)),
+        )
     return build_reference(
         Region(bytes.fromhex(content["region"]["wkb"])),
         [DomainUse.model_validate(item) for item in content["domains"]["items"]],
@@ -97,7 +106,11 @@ def sync_reference(
     overture_path: str | None = None,
     transport: httpx.BaseTransport | None = None,
 ) -> dict[str, str]:
-    """Fetch what is missing, or everything with `refresh`. Returns what happened to each set."""
+    """Fetch what is missing, or everything with `refresh`. Returns what happened to each set.
+
+    Data from another Overture path is fetched again, so a local sample never passes for the
+    full data.
+    """
     sources = config.sources
 
     def region() -> dict[str, Any]:
@@ -116,7 +129,7 @@ def sync_reference(
                 domain=item.domain,
                 name=item.most_common,
                 listings=item.listings,
-                name_share=name_share([normalize_name(name) for name in item.sample]),
+                name_share=name_share(item.domain, [normalize_name(name) for name in item.sample]),
             ).model_dump()
             for item in found
             if registrable_domain(item.domain) == item.domain
@@ -138,10 +151,13 @@ def sync_reference(
     for kind, fetch in steps.items():
         with sessions() as session:
             stored = _find(session, kind, keys[kind])
-        if stored and not refresh:
+        source = overture_path if kind in FROM_OVERTURE else None
+        if stored and not refresh and stored.content.get("source") == source:
             outcome[kind] = f"up to date, fetched {stored.fetched_at:%F}"
             continue
-        content = fetch()
+        content = {**fetch(), "source": source}
+        if not content.get("items", True):
+            raise ValueError(f"found no {kind} in {source or 'the configured source'}")
         with sessions.begin() as session:
             row = _find(session, kind, keys[kind])
             if row is None:

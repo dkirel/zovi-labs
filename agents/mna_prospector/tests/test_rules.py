@@ -128,7 +128,9 @@ def test_a_short_chain_name_must_match_exactly() -> None:
     chains = ChainIndex([Chain("oakgrill.com", "Oak Grill", 40)])
     assert chains.find("Oak Grill", None, ())
     assert chains.find("Oak Grill Supply", None, ()) is None
-    assert chains.find("Oak Grill Lamar", "oakgrill-lamar.com", ())
+    assert chains.find("Oak Grill Lamar", "oakgrill-lamar.com", (), ["Lamar"])
+    assert chains.find("Oak Grill & Fitness", "oakgrillfitness.com", (), ["Lamar"]) is None
+    assert chains.find("Oak Grill Lamar", None, (), ["Lamar"]) is None
 
 
 def test_one_name_makes_a_chain_and_many_make_a_shared_host() -> None:
@@ -150,6 +152,20 @@ def test_one_name_makes_a_chain_and_many_make_a_shared_host() -> None:
 
 
 def test_platforms_are_told_apart_from_brands_with_many_sites() -> None:
-    assert hosts_many_businesses(["oak cafe", "elm street grill", "tacos luna", "the pier"])
-    assert not hosts_many_businesses(["oak cafe", "oak cafe north", "oak cafe pier", "oak bar"])
-    assert not hosts_many_businesses(["oak cafe", "elm street grill"])
+    assert hosts_many_businesses(
+        "links.com", ["oak cafe", "elm street grill", "tacos luna", "the pier"]
+    )
+    assert not hosts_many_businesses(
+        "oakcafe.com", ["oak cafe", "oak cafe north", "oak cafe pier", "oak bar"]
+    )
+    assert not hosts_many_businesses("links.com", ["oak cafe", "elm street grill"])
+
+
+def test_a_short_brand_name_followed_by_a_location_is_one_brand() -> None:
+    towns = ["sarasota", "coral gables", "winter park", "key west", "naples"]
+    assert not hosts_many_businesses("pausestudio.com", [f"pause {town}" for town in towns])
+    assert not hosts_many_businesses("yoga-den.com", [f"yoga den {town}" for town in towns])
+    # Sharing "the" with the domain is not sharing a brand.
+    assert hosts_many_businesses(
+        "thelisting.com", ["the harbor grill", "the sundial", "the crooked elm", "the lark"]
+    )

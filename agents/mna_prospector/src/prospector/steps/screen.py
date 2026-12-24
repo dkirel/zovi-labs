@@ -138,17 +138,20 @@ def _drop_chains(services: Services, report: ScreenReport) -> tuple[list[ScreenI
             .where(Candidate.campaign_id == campaign_id)
             .options(joinedload(Candidate.brand))
         ).all()
-        categories: dict[uuid.UUID, str] = {
-            brand_id: category or ""
-            for brand_id, category in session.execute(
-                select(BrandPlace.brand_id, Place.taxonomy_primary).join(Place)
-            )
-        }
+        categories: dict[uuid.UUID, str] = {}
+        towns: dict[uuid.UUID, set[str]] = defaultdict(set)
+        for brand_id, category, town in session.execute(
+            select(BrandPlace.brand_id, Place.taxonomy_primary, Place.locality).join(Place)
+        ):
+            categories[brand_id] = category or ""
+            towns[brand_id].add(town or "")
         for candidate in candidates:
             if candidate.status != "resolved":
                 continue
             brand = candidate.brand
-            chain = reference.chains.find(brand.name, brand.website, reference.shared_hosts)
+            chain = reference.chains.find(
+                brand.name, brand.website, reference.shared_hosts, towns[brand.id]
+            )
             if chain:
                 reason = f"chain: {chain.name}, {chain.locations} listings"
                 transition(candidate, "screened_out", reason)
