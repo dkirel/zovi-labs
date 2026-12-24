@@ -12,7 +12,7 @@ from prospector.config import (
     CampaignConfig,
     FocusConfig,
     PolicyConfig,
-    _validate_policy_tightening,
+    _effective_policy,
     load_config,
 )
 
@@ -110,7 +110,7 @@ def test_focus_policy_override_cannot_lower_global_floor() -> None:
         }
     )
     with pytest.raises(ValueError, match="cannot lower recommendation.min_coverage"):
-        _validate_policy_tightening(focus, policy)
+        _effective_policy(focus, policy)
 
 
 @pytest.mark.parametrize(

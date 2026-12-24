@@ -2,34 +2,11 @@
 
 from __future__ import annotations
 
-import re
-import unicodedata
+from prospector.utils.text import normalize_text
 
 MIN_QUOTE_CHARS = 12
 MAX_QUOTE_CHARS = 1200
 CONTEXT_CHARS = 700
-
-_PUNCTUATION = str.maketrans(
-    {
-        "\u2018": "'",
-        "\u2019": "'",
-        "\u201c": '"',
-        "\u201d": '"',
-        "\u2010": "-",
-        "\u2011": "-",
-        "\u2012": "-",
-        "\u2013": "-",
-        "\u2014": "-",
-        "\u00ad": None,
-        "\u200b": None,
-        "\ufeff": None,
-    }
-)
-
-
-def normalize_text(text: str) -> str:
-    """Remove whitespace and Unicode differences that a reader would not see."""
-    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", text).translate(_PUNCTUATION)).strip()
 
 
 def quote_problem(quote: str, text: str) -> str | None:

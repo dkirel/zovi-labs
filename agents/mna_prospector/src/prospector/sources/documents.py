@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 from collections.abc import Callable
 from datetime import datetime, timedelta
 
@@ -10,8 +9,10 @@ from sqlalchemy import select
 
 from prospector.db.models import Document
 from prospector.db.session import SessionFactory
-from prospector.sources.fetch import Fetcher, Page
-from prospector.sources.urls import normalize_url
+from prospector.sources.fetch import Fetcher
+from prospector.sources.page import Page
+from prospector.utils.text import sha256_hex
+from prospector.utils.urls import normalize_url
 
 
 class DocumentStore:
@@ -49,7 +50,7 @@ class DocumentStore:
 
     def save(self, page: Page, source_type: str) -> Document:
         """Store a page, reusing the previous copy when its content has not changed."""
-        digest = hashlib.sha256(page.text.encode("utf-8")).hexdigest()
+        digest = sha256_hex(page.text)
         query = select(Document).where(
             Document.url == page.url,
             Document.content_hash == digest,

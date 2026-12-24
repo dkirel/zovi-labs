@@ -80,7 +80,6 @@ class ModelGateway:
         response_type: type[ResponseT],
         context: CallContext,
         *,
-        prompt: str | None = None,
         check: Callable[[ResponseT], None] | None = None,
     ) -> ResponseT:
         """Return a validated response, allowing one corrected retry.
@@ -97,7 +96,7 @@ class ModelGateway:
             reply, key = self._execute(
                 self._request(
                     role,
-                    load_prompt(prompt or role),
+                    load_prompt(role),
                     messages,
                     output_schema=anthropic.transform_schema(response_type),
                 ),
@@ -129,17 +128,13 @@ class ModelGateway:
     def turn(
         self,
         role: str,
-        system: str,
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]],
         context: CallContext,
-        *,
-        prompt: str | None = None,
     ) -> ProviderReply:
         """Send one step of a tool-using conversation."""
-        source = load_prompt(prompt or role)
-        rendered = Prompt(source.name, source.version, system)
-        return self._execute(self._request(role, rendered, messages, tools=tools), context)[0]
+        request = self._request(role, load_prompt(role), messages, tools=tools)
+        return self._execute(request, context)[0]
 
     def search(self, query: str, country: str, context: CallContext) -> list[SearchHit]:
         """Run one web search and return its links. Nothing here is evidence."""

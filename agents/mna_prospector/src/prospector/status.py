@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
-from prospector.db.models import Candidate
+import uuid
+from collections.abc import Iterable
+from typing import get_args
 
-OUTCOMES = frozenset({"rejected", "below_bar", "needs_evidence", "not_recommended", "recommended"})
+from sqlalchemy.orm import Session
+
+from prospector.db.models import Candidate
+from prospector.steps.score import CandidateOutcome
+
+OUTCOMES: frozenset[str] = frozenset(get_args(CandidateOutcome))
 
 TRANSITIONS: dict[str, frozenset[str]] = {
     "discovered": frozenset({"resolved"}),
@@ -21,6 +28,26 @@ TRANSITIONS: dict[str, frozenset[str]] = {
 
 class InvalidTransitionError(ValueError):
     """A status change the workflow does not allow."""
+
+
+def add_candidate(
+    session: Session,
+    campaign_id: uuid.UUID,
+    brand_id: uuid.UUID,
+    channels: Iterable[str],
+    anchors: Iterable[str] = (),
+) -> Candidate:
+    """Add a brand to a campaign. It is already grouped, so it starts as resolved."""
+    candidate = Candidate(
+        campaign_id=campaign_id,
+        brand_id=brand_id,
+        status="discovered",
+        discovery_channels=sorted(channels),
+        anchors=sorted(anchors),
+    )
+    session.add(candidate)
+    transition(candidate, "resolved")
+    return candidate
 
 
 def transition(candidate: Candidate, new_status: str, reason: str | None = None) -> None:

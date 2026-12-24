@@ -9,15 +9,16 @@ from datetime import date
 from urllib.parse import urlsplit
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session
 
 from prospector.config import EvidencePolicy
 from prospector.db.models import Brand, Claim, Document
+from prospector.db.queries import brand_claims
 from prospector.evidence.conflicts import Conflict, excluded_by_conflicts, find_conflicts
 from prospector.evidence.dedupe import Source, origin_groups
 from prospector.evidence.freshness import is_stale
 from prospector.evidence.types import ClaimView
-from prospector.sources.urls import host_matches, host_of, registrable_domain
+from prospector.utils.urls import host_matches, host_of, registrable_domain
 
 SHORT_ID = 8
 
@@ -103,9 +104,9 @@ def _origin_domain(document: Document) -> str:
     return registrable_domain(document.final_url) or host_of(document.final_url)
 
 
-def build_pack(claims: list[ClaimView], conflicts: list[Conflict] | None = None) -> EvidencePack:
+def build_pack(claims: list[ClaimView]) -> EvidencePack:
     """Mark claims that a conflict rules out."""
-    found = find_conflicts(claims) if conflicts is None else conflicts
+    found = find_conflicts(claims)
     superseded, disputed = excluded_by_conflicts(found)
     marked = [
         claim.model_copy(
@@ -124,12 +125,7 @@ def load_pack(
 ) -> EvidencePack:
     """Load every supported claim about a brand, from this run and earlier ones."""
     brand = session.get_one(Brand, brand_id)
-    rows = session.scalars(
-        select(Claim)
-        .where(Claim.brand_id == brand_id, Claim.support == "supported")
-        .options(joinedload(Claim.document))
-        .order_by(Claim.created_at, Claim.id)
-    ).all()
+    rows = brand_claims(session, brand_id, "supported")
     documents = {row.document_id: row.document for row in rows}
     origins = origin_groups(
         [

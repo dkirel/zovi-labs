@@ -11,6 +11,7 @@ from alembic.config import Config
 from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.engine import make_url
 
+from prospector.db.session import driver_url
 from workflows_shared.settings import get_settings
 
 CONFIG_PATH = Path(__file__).parents[1] / "alembic.ini"
@@ -66,11 +67,8 @@ def alembic_config() -> Config:
     database_url = os.environ.get("TEST_DATABASE_URL")
     if not database_url:
         pytest.skip("TEST_DATABASE_URL is not set")
-    parsed = make_url(database_url)
-    if parsed.drivername == "postgresql":
-        parsed = parsed.set(drivername="postgresql+psycopg")
     config = Config(str(CONFIG_PATH))
-    rendered_url = parsed.render_as_string(hide_password=False).replace("%", "%%")
+    rendered_url = driver_url(database_url).replace("%", "%%")
     config.set_main_option("sqlalchemy.url", rendered_url)
     return config
 
@@ -85,10 +83,7 @@ def _table_exists(connection: Connection, qualified_name: str) -> bool:
 def test_initial_migration_upgrades_and_downgrades(alembic_config: Config) -> None:
     command.downgrade(alembic_config, "base")
     command.upgrade(alembic_config, "head")
-    database_url = make_url(os.environ["TEST_DATABASE_URL"])
-    if database_url.drivername == "postgresql":
-        database_url = database_url.set(drivername="postgresql+psycopg")
-    engine = create_engine(database_url)
+    engine = create_engine(driver_url(os.environ["TEST_DATABASE_URL"]))
     try:
         with engine.connect() as connection:
             assert _table_exists(connection, "prospector.migration_smoke")

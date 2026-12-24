@@ -23,7 +23,7 @@ from prospector.resolve.normalize import normalize_name
 from prospector.schemas import StrictModel
 from prospector.sources.overture import Region, query_domains, query_region
 from prospector.sources.technologies import Technology, download_technologies
-from prospector.sources.urls import registrable_domain
+from prospector.utils.urls import registrable_domain
 from workflows_shared.logging import get_logger
 
 logger = get_logger(__name__)

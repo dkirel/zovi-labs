@@ -11,7 +11,14 @@ from prospector.steps.brief import WILLINGNESS_TO_SELL
 from prospector.steps.score import RecommendationResult
 
 # Investigated outcomes, in the order the report shows them.
-SECTIONS = ("recommended", "needs_evidence", "not_recommended", "below_bar", "rejected")
+SECTION_TITLES = {
+    "recommended": "Recommended",
+    "needs_evidence": "Promising, but needs evidence",
+    "not_recommended": "Well evidenced, short of the bar",
+    "below_bar": "Cannot reach the bar",
+    "rejected": "Rejected on a gate",
+}
+SECTIONS = tuple(SECTION_TITLES)
 
 
 class Location(BaseModel):

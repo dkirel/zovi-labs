@@ -106,11 +106,12 @@ Smaller chains are left to the home-page check. The thresholds are in `config/so
 | `reference.py`, `sources/` | Reference data, and everything read from outside |
 | `discovery/`, `resolve/` | Finding businesses, and the rules that group them into brands |
 | `graph.py`, `nodes.py`, `tools.py` | The investigation of one business |
-| `steps/` | Screening, checking, grading, scoring, challenge and brief |
+| `steps/` | Screening, research, checking, grading, scoring, challenge and brief. Each holds the task text, answer format and checks of its model call |
 | `evidence/` | Quotes, origins, freshness, conflicts and ownership rules |
 | `llm/` | Model calls: provider, costs and limits, call log |
 | `report/` | The lead report |
-| `db/` | Tables, sessions and stored results |
+| `db/` | Tables, sessions, shared queries and stored results |
+| `utils/` | Small helpers for text, URLs and time. They import nothing else from the package |
 
 ## Test and lint
 

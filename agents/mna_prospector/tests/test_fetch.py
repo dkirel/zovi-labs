@@ -8,8 +8,9 @@ import httpx
 import pytest
 
 from prospector.config import FetchConfig
-from prospector.sources.fetch import FetchBlockedError, Fetcher, FetchFailedError, is_post
-from prospector.sources.urls import normalize_url, registrable_domain
+from prospector.sources.fetch import FetchBlockedError, Fetcher, FetchFailedError
+from prospector.sources.page import is_post
+from prospector.utils.urls import normalize_url, registrable_domain
 
 PUBLIC = "93.184.216.34"
 CONFIG = FetchConfig(

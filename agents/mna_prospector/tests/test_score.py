@@ -3,9 +3,9 @@
 import pytest
 from pydantic import ValidationError
 
+from prospector.evidence.types import GateStatus
 from prospector.steps.score import (
     DimensionAssessment,
-    GateStatus,
     ScoringRules,
     evaluate_candidate,
 )

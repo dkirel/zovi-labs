@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy import delete, select
@@ -11,20 +12,28 @@ from sqlalchemy.orm import Session
 
 from prospector.config import FocusConfig
 from prospector.db.models import (
-    Candidate,
     Claim,
     ClaimConflict,
     DimensionGrade,
     GateResult,
-    Run,
     Scorecard,
 )
+from prospector.db.queries import brand_of_run
 from prospector.evidence.conflicts import Conflict
 from prospector.evidence.pack import short_id
 from prospector.evidence.types import claim_identity
 from prospector.steps.grade import DimensionOutcome, GateOutcome
 from prospector.steps.score import RecommendationResult
 from prospector.steps.verify import VerifyResponse
+
+
+@dataclass(frozen=True)
+class RunResults:
+    """A run's scorecard, with its gates and grades by ID."""
+
+    card: Scorecard
+    gates: dict[str, GateResult]
+    grades: dict[str, DimensionGrade]
 
 
 def store_verdict(session: Session, claim_id: uuid.UUID, verdict: VerifyResponse) -> None:
@@ -71,8 +80,7 @@ def store_verdict(session: Session, claim_id: uuid.UUID, verdict: VerifyResponse
 
 def store_conflicts(session: Session, run_id: uuid.UUID, conflicts: Sequence[Conflict]) -> None:
     session.execute(delete(ClaimConflict).where(ClaimConflict.run_id == run_id))
-    run = session.get_one(Run, run_id)
-    brand_id = session.get_one(Candidate, run.candidate_id).brand_id
+    brand_id = brand_of_run(session, run_id).id
     ids = {
         short_id(claim_id): claim_id
         for claim_id in session.scalars(select(Claim.id).where(Claim.brand_id == brand_id))
@@ -113,23 +121,32 @@ def store_scorecard(
     )
 
 
-def scorecard_summary(session: Session, run_id: uuid.UUID, focus: FocusConfig) -> dict[str, Any]:
-    card = session.scalars(select(Scorecard).where(Scorecard.run_id == run_id)).one()
-    gates = session.scalars(select(GateResult).where(GateResult.run_id == run_id)).all()
+def run_results(session: Session, run_id: uuid.UUID) -> RunResults:
+    gates = session.scalars(select(GateResult).where(GateResult.run_id == run_id))
     grades = session.scalars(select(DimensionGrade).where(DimensionGrade.run_id == run_id))
+    return RunResults(
+        card=session.scalars(select(Scorecard).where(Scorecard.run_id == run_id)).one(),
+        gates={row.gate: row for row in gates},
+        grades={row.dimension: row for row in grades},
+    )
+
+
+def scorecard_summary(session: Session, run_id: uuid.UUID, focus: FocusConfig) -> dict[str, Any]:
+    results = run_results(session, run_id)
+    card = results.card
     return {
         "outcome": card.outcome,
         "fit_floor": card.fit_floor,
         "fit_ceiling": card.fit_ceiling,
         "coverage": card.coverage,
         "blockers": card.blockers,
-        "gates": {gate.gate: gate.result for gate in gates},
+        "gates": {gate: row.result for gate, row in results.gates.items()},
         "grades": {
-            grade.dimension: {
-                "grade": grade.grade,
-                "strength": grade.strength,
-                "weight": focus.dimensions[grade.dimension].weight,
+            dimension: {
+                "grade": row.grade,
+                "strength": row.strength,
+                "weight": focus.dimensions[dimension].weight,
             }
-            for grade in grades
+            for dimension, row in results.grades.items()
         },
     }

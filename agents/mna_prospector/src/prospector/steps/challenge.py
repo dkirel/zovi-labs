@@ -1,10 +1,14 @@
-"""The challenger's answer format and checks."""
+"""The challenger's task, answer format and checks."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
+from prospector.config import FocusConfig, RecommendationPolicy
+from prospector.evidence.pack import EvidencePack
+from prospector.evidence.render import render_claims, render_conflicts
+from prospector.prompting import sections, untrusted
 from prospector.schemas import StrictModel
 
 MAX_QUESTIONS = 3
@@ -31,6 +35,26 @@ class ChallengeResponse(StrictModel):
     case_against: list[CounterPoint]
     key_dependency: KeyDependency
     questions: list[FollowUpQuestion]
+
+
+def challenge_task(
+    name: str,
+    focus: FocusConfig,
+    policy: RecommendationPolicy,
+    scorecard: Mapping[str, Any],
+    pack: EvidencePack,
+) -> str:
+    return sections(
+        {
+            "Business": untrusted(name),
+            "Target": focus.target(),
+            "Rubric": {key: item.anchors for key, item in focus.dimensions.items()},
+            "Provisional scorecard": scorecard,
+            "Recommendation bar": policy.model_dump(),
+            "Checked claims": render_claims(pack),
+            "Conflicts": render_conflicts(pack),
+        }
+    )
 
 
 def challenge_check(usable: Collection[str]) -> Callable[[ChallengeResponse], None]:

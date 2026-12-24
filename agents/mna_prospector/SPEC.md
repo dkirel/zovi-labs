@@ -183,22 +183,23 @@ agents/mna_prospector/
     config.py                # pydantic models, validated at startup
     settings.py              # subclass of workflows_shared Settings
     schemas.py               # base for every strict pydantic model
-    services.py              # what a run needs: config, database, model gateway, fetcher
+    services.py              # what a run needs: config, database, model gateway, fetcher; opens them
     runner.py                # runs candidates and campaigns
     reference.py             # reference data, derived from public sources (6.6)
     llm/                     # the only package that calls a model
                              #   provider.py, costs.py, call_log.py, gateway.py, errors.py
-    db/                      # models.py, session.py, results.py
+    db/                      # models.py, session.py, queries.py, results.py
     discovery/               # places.py, search.py, linking.py, brands.py, run.py
-    sources/                 # overture.py, technologies.py, form_d.py, fetch.py
+    sources/                 # overture.py, technologies.py, form_d.py, fetch.py, page.py, documents.py
       registries/            # base.py (protocol), fl_sunbiz.py
     resolve/                 # normalize.py, match.py
     evidence/                # quotes.py, dedupe.py, freshness.py, conflicts.py, ownership.py,
                              #   pack.py, render.py
-    steps/                   # screen.py, priority.py, verify.py, grade.py, score.py,
-                             #   challenge.py, brief.py
+    steps/                   # screen.py, priority.py, research.py, verify.py, grade.py, score.py,
+                             #   challenge.py, brief.py; each owns its task text, answer format and checks
     techstack.py             # names the tools a website uses
     report/                  # build.py, models.py, write.py, templates/
+    utils/                   # clock.py, text.py, urls.py; imports nothing from the package
   evals/
     run.py
     templates/               # blank labelling files with instructions

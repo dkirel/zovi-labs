@@ -6,22 +6,18 @@ No node holds a database transaction open during a model call.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from typing import Any
 
 from sqlalchemy import delete, select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session
 
-from prospector.config import Budget
-from prospector.db.models import (
-    Brand,
-    BrandPlace,
-    Brief,
-    Candidate,
-    Claim,
-    Document,
-    Run,
-    Scorecard,
+from prospector.db.models import Brand, Brief, Claim, Document, Run, Scorecard
+from prospector.db.queries import (
+    brand_of_run,
+    brand_places,
+    cited_documents,
+    next_unchecked_claim,
 )
 from prospector.db.results import (
     scorecard_summary,
@@ -30,24 +26,36 @@ from prospector.db.results import (
     store_verdict,
 )
 from prospector.evidence.pack import EvidencePack, load_pack
-from prospector.evidence.render import render_claims, render_conflicts
 from prospector.llm.costs import CostMeter, spent_so_far
 from prospector.llm.errors import BudgetExceededError, InvalidAnswerError
 from prospector.llm.gateway import CallContext
-from prospector.prompting import load_prompt, sections, untrusted
 from prospector.services import Services
 from prospector.state import ProspectorState, Stage
 from prospector.status import transition
-from prospector.steps.brief import BriefResponse, brief_check
-from prospector.steps.challenge import ChallengeResponse, challenge_check, current_challenge
-from prospector.steps.grade import GradeResponse, completeness_check, enforce_grades
+from prospector.steps.brief import BriefResponse, brief_check, brief_task
+from prospector.steps.challenge import (
+    ChallengeResponse,
+    challenge_check,
+    challenge_task,
+    current_challenge,
+)
+from prospector.steps.grade import GradeResponse, completeness_check, enforce_grades, grade_task
 from prospector.steps.priority import gate_questions, open_questions
+from prospector.steps.research import business_profile, research_task
 from prospector.steps.score import ScoringRules, evaluate_candidate
 from prospector.steps.verify import VerifyResponse, verify_check, verify_task
 from prospector.tools import Toolbox, tool_definitions
 
 # Turns allowed beyond the research budget, to write down what was found and finish.
 WRAP_UP_TURNS = 4
+
+
+@dataclass(frozen=True)
+class _Subject:
+    """The business a run is about, and what is known of it so far."""
+
+    brand: Brand
+    pack: EvidencePack
 
 
 class Nodes:
@@ -77,35 +85,26 @@ class Nodes:
     def _start_stage(
         self, state: ProspectorState, stage: Stage, questions: dict[str, str]
     ) -> dict[str, Any]:
+        subject = self._subject(state)
+        documents = dict(state.get("documents", {}))
         with self._services.sessions() as session:
-            brand = self._brand(session, state)
-            pack = self._pack(session, brand)
-            stored = [str(item) for item in dict.fromkeys(self._run_documents(session, state))]
-            documents = dict(state.get("documents", {}))
-            for document_id in stored:
+            profile = self._profile(session, subject.brand)
+            for document_id in map(str, cited_documents(session, _run_id(state))):
                 if document_id not in documents.values():
                     documents[f"d{len(documents) + 1}"] = document_id
             pages = {
                 alias: session.get_one(Document, uuid.UUID(document_id)).final_url
                 for alias, document_id in documents.items()
             }
-            profile = self._profile(session, brand)
-        budget: Budget = getattr(self._policy.budgets, stage)
-        task = sections(
-            {
-                "Business": untrusted(sections({"Profile": profile}), source="business directory"),
-                "Target": self._thesis(),
-                "Questions, most important first": questions,
-                "Freshness topics": sorted(self._policy.evidence.max_age_days),
-                "Limits": f"{budget.tool_calls} searches, fetches and scans in total, of which "
-                f"at most {budget.fetches} may be new page fetches.",
-                "Already established": untrusted(
-                    "\n".join(f"- {claim.statement}" for claim in pack.usable.values())
-                    or "Nothing yet."
-                ),
-                "Pages already stored": pages or "None.",
-                "Today": str(self._services.today),
-            }
+        task = research_task(
+            profile,
+            self._focus,
+            questions,
+            self._policy.evidence.max_age_days,
+            self._policy.budgets.of_stage(stage),
+            subject.pack,
+            pages,
+            self._services.today,
         )
         return {
             "stage": stage,
@@ -129,29 +128,22 @@ class Nodes:
             try:
                 reply = self._services.gateway.turn(
                     "investigate",
-                    load_prompt("investigate").text,
                     state["messages"],
                     tool_definitions(),
                     self._research_context(state),
                 )
             except BudgetExceededError as error:
-                # Running out of a stage or candidate budget ends the research, not the run.
-                if error.budget not in ("stage", "candidate"):
-                    raise
-                stop = f"{error.budget} cost budget reached"
+                stop = _research_budget_stop(error)
             else:
                 messages = [*state["messages"], {"role": "assistant", "content": reply.content}]
                 if reply.tool_calls():
                     return {"messages": messages, "turns": state["turns"] + 1}
                 finished = reply.stop_reason == "end_turn"
                 stop = "investigator finished" if finished else f"stopped: {reply.stop_reason}"
-        return {
-            "stage_done": True,
-            "stop_reasons": {**state["stop_reasons"], state["stage"]: stop},
-        }
+        return _end_stage(state, stop)
 
     def _stop_reason(self, state: ProspectorState) -> str | None:
-        budget: Budget = getattr(self._policy.budgets, state["stage"])
+        budget = self._policy.budgets.of_stage(state["stage"])
         if state["stage_done"]:
             return "no open questions"
         if all(question["status"] != "open" for question in state["questions"].values()):
@@ -164,12 +156,12 @@ class Nodes:
 
     def run_tools(self, state: ProspectorState) -> dict[str, Any]:
         with self._services.sessions() as session:
-            brand = self._brand(session, state)
+            brand = brand_of_run(session, _run_id(state))
         toolbox = Toolbox(
             self._services,
             state,
             brand,
-            getattr(self._policy.budgets, state["stage"]),
+            self._policy.budgets.of_stage(state["stage"]),
             self._research_context(state),
         )
         calls = [
@@ -181,11 +173,9 @@ class Nodes:
             try:
                 results.append(toolbox.run(call))
             except BudgetExceededError as error:
-                if error.budget not in ("stage", "candidate"):
-                    raise
-                stop = f"{error.budget} cost budget reached"
+                stop = _research_budget_stop(error)
                 break
-        update: dict[str, Any] = {
+        update = {
             "documents": toolbox.documents,
             "questions": toolbox.questions,
             "tool_calls": toolbox.tool_calls,
@@ -193,26 +183,18 @@ class Nodes:
             "calls_since_claim": toolbox.calls_since_claim,
         }
         if stop:
-            update["stage_done"] = True
-            update["stop_reasons"] = {**state["stop_reasons"], state["stage"]: stop}
-        else:
-            update["messages"] = [*state["messages"], {"role": "user", "content": results}]
-        return update
+            return {**update, **_end_stage(state, stop)}
+        return {**update, "messages": [*state["messages"], {"role": "user", "content": results}]}
 
     def verify(self, state: ProspectorState) -> dict[str, Any]:
         """Check each new claim in a separate call that never sees the investigator's work."""
-        run_id = uuid.UUID(state["run_id"])
+        run_id = _run_id(state)
+        with self._services.sessions() as session:
+            brand = brand_of_run(session, run_id)
+            profile = self._profile(session, brand)
         while True:
             with self._services.sessions() as session:
-                claim = session.scalars(
-                    select(Claim)
-                    .where(Claim.run_id == run_id, Claim.support == "unchecked")
-                    .options(joinedload(Claim.document))
-                    .order_by(Claim.created_at, Claim.id)
-                    .limit(1)
-                ).first()
-                brand = self._brand(session, state)
-                profile = self._profile(session, brand)
+                claim = next_unchecked_claim(session, run_id)
             if claim is None:
                 break
             try:
@@ -233,39 +215,17 @@ class Nodes:
             with self._services.sessions.begin() as session:
                 store_verdict(session, claim.id, verdict)
         with self._services.sessions.begin() as session:
-            pack = self._pack(session, self._brand(session, state))
-            store_conflicts(session, run_id, pack.conflicts)
+            store_conflicts(session, run_id, self._pack(session, brand).conflicts)
         return {}
 
     def grade(self, state: ProspectorState) -> dict[str, Any]:
         """Call the judge with checked evidence only, then let code decide the outcome."""
-        gates_only = state["stage"] == "disqualifiers"
-        with self._services.sessions() as session:
-            brand = self._brand(session, state)
-            pack = self._pack(session, brand)
-            name = brand.name
-        dimensions = {} if gates_only else self._focus.dimensions
-        rubric = {
-            "gates": {
-                key: gate.model_dump(include={"kind", "question"})
-                for key, gate in self._focus.gates.items()
-            },
-            "dimensions": {
-                key: {"question": item.question, "anchors": item.anchors}
-                for key, item in dimensions.items()
-            },
-        }
+        subject = self._subject(state)
+        dimensions = {} if state["stage"] == "disqualifiers" else self._focus.dimensions
         response = self._services.gateway.structured(
             "grade",
-            sections(
-                {
-                    "Business": untrusted(name),
-                    "Target": self._thesis(),
-                    "Rubric": rubric,
-                    "Checked claims": render_claims(pack),
-                    "Conflicts": render_conflicts(pack),
-                    "Today": str(self._services.today),
-                }
+            grade_task(
+                subject.brand.name, self._focus, dimensions, subject.pack, self._services.today
             ),
             GradeResponse,
             self._context(state, "grade"),
@@ -274,7 +234,7 @@ class Nodes:
         gates, grades = enforce_grades(
             response,
             self._focus,
-            pack.claims,
+            subject.pack.claims,
             self._policy.evidence.independent_origins_for_strong,
         )
         result = evaluate_candidate(
@@ -285,7 +245,7 @@ class Nodes:
         with self._services.sessions.begin() as session:
             store_scorecard(
                 session,
-                uuid.UUID(state["run_id"]),
+                _run_id(state),
                 gates,
                 grades,
                 result,
@@ -298,57 +258,46 @@ class Nodes:
         }
 
     def challenge(self, state: ProspectorState) -> dict[str, Any]:
+        subject = self._subject(state)
         with self._services.sessions() as session:
-            brand = self._brand(session, state)
-            pack = self._pack(session, brand)
-            scorecard = scorecard_summary(session, uuid.UUID(state["run_id"]), self._focus)
+            scorecard = scorecard_summary(session, _run_id(state), self._focus)
         response = self._services.gateway.structured(
             "challenge",
-            sections(
-                {
-                    "Business": untrusted(brand.name),
-                    "Target": self._thesis(),
-                    "Rubric": {key: item.anchors for key, item in self._focus.dimensions.items()},
-                    "Provisional scorecard": scorecard,
-                    "Recommendation bar": self._policy.recommendation.model_dump(),
-                    "Checked claims": render_claims(pack),
-                    "Conflicts": render_conflicts(pack),
-                }
+            challenge_task(
+                subject.brand.name,
+                self._focus,
+                self._policy.recommendation,
+                scorecard,
+                subject.pack,
             ),
             ChallengeResponse,
             self._context(state, "challenge"),
-            check=challenge_check(pack.usable),
+            check=challenge_check(subject.pack.usable),
         )
         return {"challenge": response.model_dump()}
 
     def brief(self, state: ProspectorState) -> dict[str, Any]:
-        run_id = uuid.UUID(state["run_id"])
-        with self._services.sessions() as session:
-            brand = self._brand(session, state)
-            pack = self._pack(session, brand)
-            profile = self._profile(session, brand)
-        if not pack.usable:
+        run_id = _run_id(state)
+        subject = self._subject(state)
+        usable = subject.pack.usable
+        if not usable:
             return {}
+        with self._services.sessions() as session:
+            profile = self._profile(session, subject.brand)
         response = self._services.gateway.structured(
             "brief",
-            sections(
-                {
-                    "Business": untrusted(sections({"Profile": profile})),
-                    "Target": self._thesis(),
-                    "Outcome": state["outcome"],
-                    "Gates": state["gates"],
-                    "Dimensions": {
-                        key: item.question for key, item in self._focus.dimensions.items()
-                    },
-                    "Case against": untrusted(sections({"Challenge": state.get("challenge", {})})),
-                    "Triggers to look for": self._focus.triggers,
-                    "Checked claims": render_claims(pack),
-                    "Today": str(self._services.today),
-                }
+            brief_task(
+                profile,
+                self._focus,
+                state["outcome"],
+                state["gates"],
+                state.get("challenge", {}),
+                subject.pack,
+                self._services.today,
             ),
             BriefResponse,
             self._context(state, "brief"),
-            check=brief_check(pack.usable, self._focus, state["gates"]),
+            check=brief_check(usable, self._focus, state["gates"]),
         )
         with self._services.sessions.begin() as session:
             session.execute(delete(Brief).where(Brief.run_id == run_id))
@@ -357,7 +306,7 @@ class Nodes:
                     run_id=run_id,
                     content_json={
                         **response.model_dump(),
-                        "challenge": current_challenge(state.get("challenge"), pack.usable),
+                        "challenge": current_challenge(state.get("challenge"), usable),
                     },
                 )
             )
@@ -365,7 +314,7 @@ class Nodes:
 
     def finish(self, state: ProspectorState) -> dict[str, Any]:
         with self._services.sessions.begin() as session:
-            run = session.get_one(Run, uuid.UUID(state["run_id"]))
+            run = session.get_one(Run, _run_id(state))
             run.status = "completed"
             run.ended_at = self._services.now()
             run.stop_reason = "; ".join(
@@ -375,54 +324,45 @@ class Nodes:
             transition(run.candidate, state["outcome"], "; ".join(scorecard.blockers) or None)
         return {}
 
-    def _thesis(self) -> dict[str, Any]:
-        return self._focus.model_dump(include={"thesis", "include", "exclude"})
+    def _subject(self, state: ProspectorState) -> _Subject:
+        with self._services.sessions() as session:
+            brand = brand_of_run(session, _run_id(state))
+            return _Subject(brand, self._pack(session, brand))
+
+    def _pack(self, session: Session, brand: Brand) -> EvidencePack:
+        return load_pack(session, brand.id, self._policy.evidence, self._services.today)
+
+    def _profile(self, session: Session, brand: Brand) -> dict[str, Any]:
+        return business_profile(brand, brand_places(session, brand.id))
 
     def _context(self, state: ProspectorState, stage: str) -> CallContext:
-        run_id = uuid.UUID(state["run_id"])
+        run_id = _run_id(state)
         spent = spent_so_far(self._services.sessions, run_id)
         candidate = CostMeter("candidate", self._policy.budgets.candidate_total_usd, spent)
         return CallContext(run_id=run_id, stage=stage, meters=(candidate,))
 
     def _research_context(self, state: ProspectorState) -> CallContext:
         """Research calls also count against their stage, and are never shared between runs."""
-        base = self._context(state, state["stage"])
-        budget: Budget = getattr(self._policy.budgets, state["stage"])
-        assert base.run_id is not None
-        spent = spent_so_far(self._services.sessions, base.run_id, state["stage"])
-        return CallContext(
-            run_id=base.run_id,
-            stage=base.stage,
-            meters=(CostMeter("stage", budget.usd, spent), *base.meters),
-            scope=f"{state['run_id']}:{state['stage']}",
-        )
+        stage = state["stage"]
+        base = self._context(state, stage)
+        spent = spent_so_far(self._services.sessions, _run_id(state), stage)
+        meter = CostMeter("stage", self._policy.budgets.of_stage(stage).usd, spent)
+        return replace(base, meters=(meter, *base.meters), scope=f"{state['run_id']}:{stage}")
 
-    def _brand(self, session: Session, state: ProspectorState) -> Brand:
-        run = session.get_one(Run, uuid.UUID(state["run_id"]))
-        return session.get_one(Brand, session.get_one(Candidate, run.candidate_id).brand_id)
 
-    def _pack(self, session: Session, brand: Brand) -> EvidencePack:
-        return load_pack(session, brand.id, self._policy.evidence, self._services.today)
+def _run_id(state: ProspectorState) -> uuid.UUID:
+    return uuid.UUID(state["run_id"])
 
-    def _run_documents(self, session: Session, state: ProspectorState) -> Sequence[uuid.UUID]:
-        return session.scalars(
-            select(Claim.document_id)
-            .where(Claim.run_id == uuid.UUID(state["run_id"]))
-            .order_by(Claim.created_at, Claim.id)
-        ).all()
 
-    def _profile(self, session: Session, brand: Brand) -> dict[str, Any]:
-        places = session.scalars(
-            select(BrandPlace)
-            .where(BrandPlace.brand_id == brand.id)
-            .options(joinedload(BrandPlace.place))
-        ).all()
-        return {
-            "name": brand.name,
-            "website": brand.website,
-            "listed_locations": [
-                f"{item.place.name}, {item.place.address or 'no address'}, "
-                f"{item.place.locality or ''}"
-                for item in sorted(places, key=lambda item: item.place.overture_id)[:15]
-            ],
-        }
+def _end_stage(state: ProspectorState, reason: str) -> dict[str, Any]:
+    return {
+        "stage_done": True,
+        "stop_reasons": {**state["stop_reasons"], state["stage"]: reason},
+    }
+
+
+def _research_budget_stop(error: BudgetExceededError) -> str:
+    """Running out of a stage or candidate budget ends the research, not the run."""
+    if error.budget not in ("stage", "candidate"):
+        raise error
+    return f"{error.budget} cost budget reached"

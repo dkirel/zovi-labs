@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date
 from typing import Any, Literal
 
@@ -16,16 +17,18 @@ from prospector.config import Budget
 from prospector.db.models import Brand, Claim, Document
 from prospector.evidence.pack import is_company_page, short_id
 from prospector.evidence.quotes import quote_problem
+from prospector.evidence.render import render_page
 from prospector.evidence.types import ClaimType, SourceClass, TemporalKind, claim_identity
 from prospector.llm.errors import ModelCallError
 from prospector.llm.gateway import CallContext
 from prospector.prompting import untrusted
 from prospector.schemas import StrictModel
 from prospector.services import Services
-from prospector.sources.fetch import FetchBlockedError, FetchFailedError, Page
-from prospector.sources.urls import host_matches, host_of, registrable_domain
+from prospector.sources.fetch import FetchBlockedError, FetchFailedError
+from prospector.sources.page import Page
 from prospector.state import ProspectorState
 from prospector.techstack import scan_report
+from prospector.utils.urls import host_of, registrable_domain
 
 MAX_PAGE_CHARS = 18_000
 MAX_LINKS_SHOWN = 40
@@ -67,46 +70,6 @@ class MarkQuestionInput(StrictModel):
     note: str
 
 
-_DESCRIPTIONS: dict[str, tuple[type[StrictModel], str]] = {
-    "web_search": (
-        WebSearchInput,
-        "Search the web. Returns titles and links only. A result is a lead, not evidence.",
-    ),
-    "fetch_page": (
-        FetchPageInput,
-        "Fetch and store one page. Returns its document ID, text and links. Pages that forbid "
-        "automated access return `blocked`; do not look for a way around that.",
-    ),
-    "detect_tech_stack": (
-        DetectTechStackInput,
-        "Scan the stored pages of the business's own domain for known software tools. Returns a "
-        "document that claims can quote. Fetch at least the home page first.",
-    ),
-    "record_claim": (
-        RecordClaimInput,
-        "Store one fact with the exact quote that supports it. Rejected if the quote is not in "
-        "the stored page.",
-    ),
-    "mark_question": (
-        MarkQuestionInput,
-        "Close a question as answered or unresolvable, with a one-sentence note.",
-    ),
-}
-RESEARCH_TOOLS = frozenset({"web_search", "fetch_page", "detect_tech_stack"})
-
-
-def tool_definitions() -> list[dict[str, Any]]:
-    return [
-        {
-            "name": name,
-            "description": description,
-            "strict": True,
-            "input_schema": anthropic.transform_schema(model),
-        }
-        for name, (model, description) in _DESCRIPTIONS.items()
-    ]
-
-
 class ToolError(Exception):
     """A problem the investigator can act on."""
 
@@ -132,23 +95,16 @@ class Toolbox:
         self.tool_calls = state["tool_calls"]
         self.fetches = state["fetches"]
         self.calls_since_claim = state["calls_since_claim"]
-        self._handlers: dict[str, Callable[[Any], dict[str, Any] | str]] = {
-            "web_search": self._web_search,
-            "fetch_page": self._fetch_page,
-            "detect_tech_stack": self._detect_tech_stack,
-            "record_claim": self._record_claim,
-            "mark_question": self._mark_question,
-        }
 
     def run(self, call: dict[str, Any]) -> dict[str, Any]:
         """Execute one tool call. Problems go back to the model as error results."""
-        name = call["name"]
         result: dict[str, Any] = {"type": "tool_result", "tool_use_id": call["id"]}
         try:
-            if name not in _DESCRIPTIONS:
-                raise ToolError(f"unknown tool {name}")
-            arguments = _DESCRIPTIONS[name][0].model_validate(call["input"])
-            if name in RESEARCH_TOOLS:
+            tool = TOOLS.get(call["name"])
+            if tool is None:
+                raise ToolError(f"unknown tool {call['name']}")
+            arguments = tool.input_model.model_validate(call["input"])
+            if tool.is_research:
                 if self.tool_calls >= self._budget.tool_calls:
                     raise ToolError(
                         "research budget is used up; record any remaining claims, mark the "
@@ -156,7 +112,7 @@ class Toolbox:
                     )
                 self.tool_calls += 1
                 self.calls_since_claim += 1
-            output = self._handlers[name](arguments)
+            output = tool.handler(self, arguments)
             result["content"] = output if isinstance(output, str) else json.dumps(output)
         except (ToolError, ValidationError, ModelCallError) as error:
             result["content"] = str(error)
@@ -165,18 +121,11 @@ class Toolbox:
 
     def _web_search(self, arguments: WebSearchInput) -> str:
         try:
-            hits = self._services.gateway.search(
-                arguments.query, self._services.config.geography.country, self._context
-            )
+            hits = self._services.search(arguments.query, self._context)
         except ModelCallError as error:
             # A search only finds leads, so losing one must not end the run.
             raise ToolError("this search failed; try a different query or move on") from error
-        blocked = self._services.config.sources.fetch.blocked_domains
-        lines = [
-            f"- {hit.title} | {hit.url} | {hit.page_age or 'no date'}"
-            for hit in hits
-            if not host_matches(host_of(hit.url), blocked)
-        ]
+        lines = [f"- {hit.title} | {hit.url} | {hit.page_age or 'no date'}" for hit in hits]
         return untrusted("\n".join(lines) or "No results.", source="web search")
 
     def _fetch_page(self, arguments: FetchPageInput) -> str:
@@ -195,19 +144,16 @@ class Toolbox:
 
     def _show(self, document: Document) -> str:
         alias = self._alias(document.id)
-        text = document.text[:MAX_PAGE_CHARS]
-        note = " (cut to the first part of a long page)" if len(document.text) > len(text) else ""
-        links = "\n".join(
-            f"- {link['text']} | {link['url']}" for link in document.links[:MAX_LINKS_SHOWN]
+        cut = len(document.text) > MAX_PAGE_CHARS
+        note = " (cut to the first part of a long page)" if cut else ""
+        page = render_page(
+            document,
+            max_chars=MAX_PAGE_CHARS,
+            links_title="Links on this page",
+            max_links=MAX_LINKS_SHOWN,
         )
-        return (
-            f"document_id: {alias}{note}\n"
-            f"published: {document.published_on or 'unknown'}\n"
-            + untrusted(
-                f"{document.title or ''}\n\n{text}\n\nLinks on this page:\n{links}",
-                url=document.final_url,
-            )
-        )
+        published = document.published_on or "unknown"
+        return f"document_id: {alias}{note}\npublished: {published}\n{page}"
 
     def _alias(self, document_id: uuid.UUID) -> str:
         for alias, stored in self.documents.items():
@@ -306,3 +252,61 @@ class Toolbox:
         }
         still_open = [key for key, item in self.questions.items() if item["status"] == "open"]
         return {"open_questions": still_open}
+
+
+@dataclass(frozen=True)
+class Tool:
+    """One tool, as the model sees it and as it runs."""
+
+    input_model: type[StrictModel]
+    description: str
+    handler: Callable[[Toolbox, Any], dict[str, Any] | str]
+    # Research tools count against the stage's budget. Writing down what was found does not.
+    is_research: bool = False
+
+
+TOOLS: dict[str, Tool] = {
+    "web_search": Tool(
+        WebSearchInput,
+        "Search the web. Returns titles and links only. A result is a lead, not evidence.",
+        Toolbox._web_search,
+        is_research=True,
+    ),
+    "fetch_page": Tool(
+        FetchPageInput,
+        "Fetch and store one page. Returns its document ID, text and links. Pages that forbid "
+        "automated access return `blocked`; do not look for a way around that.",
+        Toolbox._fetch_page,
+        is_research=True,
+    ),
+    "detect_tech_stack": Tool(
+        DetectTechStackInput,
+        "Scan the stored pages of the business's own domain for known software tools. Returns a "
+        "document that claims can quote. Fetch at least the home page first.",
+        Toolbox._detect_tech_stack,
+        is_research=True,
+    ),
+    "record_claim": Tool(
+        RecordClaimInput,
+        "Store one fact with the exact quote that supports it. Rejected if the quote is not in "
+        "the stored page.",
+        Toolbox._record_claim,
+    ),
+    "mark_question": Tool(
+        MarkQuestionInput,
+        "Close a question as answered or unresolvable, with a one-sentence note.",
+        Toolbox._mark_question,
+    ),
+}
+
+
+def tool_definitions() -> list[dict[str, Any]]:
+    return [
+        {
+            "name": name,
+            "description": tool.description,
+            "strict": True,
+            "input_schema": anthropic.transform_schema(tool.input_model),
+        }
+        for name, tool in TOOLS.items()
+    ]

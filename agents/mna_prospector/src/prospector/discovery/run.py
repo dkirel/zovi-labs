@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+from prospector.db.queries import save_campaign
 from prospector.discovery.brands import resolve_brands
 from prospector.discovery.places import discover_places
 from prospector.discovery.report import DiscoveryReport
 from prospector.discovery.search import discover_leads
-from prospector.runner import get_campaign
 from prospector.services import Services
 
 
@@ -19,7 +19,7 @@ def discover(
     """
     report = DiscoveryReport()
     with services.sessions.begin() as session:
-        campaign_id = get_campaign(session, services.config).id
+        campaign_id = save_campaign(session, services.config).id
     discover_places(services, report, overture_path)
     if paid:
         discover_leads(services, campaign_id, report)

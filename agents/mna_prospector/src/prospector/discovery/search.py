@@ -14,15 +14,17 @@ from sqlalchemy import select
 from prospector.config import DiscoveryConfig
 from prospector.db.models import Document, Lead
 from prospector.discovery.report import DiscoveryReport
-from prospector.evidence.quotes import normalize_text, quote_problem
+from prospector.evidence.quotes import quote_problem
+from prospector.evidence.render import render_page
 from prospector.llm.errors import BudgetExceededError, ModelCallError, WaitingCallError
 from prospector.llm.gateway import CallContext
-from prospector.prompting import sections, untrusted
+from prospector.prompting import sections
 from prospector.resolve.match import own_domain
 from prospector.schemas import StrictModel
 from prospector.services import Services
-from prospector.sources.fetch import FetchBlockedError, FetchFailedError
-from prospector.sources.urls import canonical_url, host_matches, host_of, normalize_url
+from prospector.sources.fetch import FetchError
+from prospector.utils.text import normalize_text
+from prospector.utils.urls import canonical_url, host_of, normalize_url
 from workflows_shared.logging import get_logger
 
 logger = get_logger(__name__)
@@ -105,15 +107,13 @@ def _search(
     report: DiscoveryReport,
 ) -> dict[str, SearchPlan]:
     """Run the searches and return the pages to read, each with the search that found it."""
-    country = services.config.geography.country
-    blocked = services.config.sources.fetch.blocked_domains
     # Results change over time, so a stored search is reused only on the same day.
     context = CallContext(stage="discover", scope=f"{campaign_id}:{services.today}")
     pages: dict[str, SearchPlan] = {}
     failed_in_a_row = 0
     for plan in plans:
         try:
-            hits = services.gateway.search(plan.query, country, context)
+            hits = services.search(plan.query, context)
         except ModelCallError as error:
             logger.warning("search %r skipped: %s", plan.query, error)
             report.searches_failed += 1
@@ -126,8 +126,7 @@ def _search(
             continue
         failed_in_a_row = 0
         report.searches += 1
-        allowed = [hit for hit in hits if not host_matches(host_of(hit.url), blocked)]
-        for hit in allowed[:PAGES_PER_SEARCH]:
+        for hit in hits[:PAGES_PER_SEARCH]:
             pages.setdefault(normalize_url(hit.url), plan)
     return pages
 
@@ -139,24 +138,19 @@ def _read_leads(
     config = services.config
     try:
         document = services.documents.get(url)
-        links = "\n".join(f"- {link['text']} | {link['url']}" for link in document.links)
         response = services.gateway.structured(
             "extract",
             sections(
                 {
                     "Target": config.focus.model_dump(include={"include", "exclude"}),
                     "Region": f"{config.geography.region}, {config.geography.country}",
-                    "Page": untrusted(
-                        f"{document.title or ''}\n\n{document.text[:MAX_PAGE_CHARS]}"
-                        f"\n\nLinks:\n{links}",
-                        url=document.final_url,
-                    ),
+                    "Page": render_page(document, max_chars=MAX_PAGE_CHARS, links_title="Links"),
                 }
             ),
             LeadResponse,
             CallContext(stage="discover"),
         )
-    except (FetchBlockedError, FetchFailedError) as error:
+    except FetchError as error:
         logger.info("skipped %s: %s", url, error)
         return plan, None
     except ModelCallError as error:
