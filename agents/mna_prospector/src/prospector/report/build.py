@@ -25,6 +25,7 @@ from prospector.db.models import (
     Scorecard,
 )
 from prospector.db.queries import brand_claims, brand_places, find_campaign
+from prospector.db.results import run_results
 from prospector.evidence.pack import copies_of_company_text, effective_source_class, short_id
 from prospector.report.models import (
     SECTIONS,
@@ -122,23 +123,16 @@ def _lead(
     ).first()
     if run is None:
         raise ValueError(f"{brand.name} has status {candidate.status} but no completed run")
-    card = session.scalars(select(Scorecard).where(Scorecard.run_id == run.id)).one()
+    results = run_results(session, run.id)
+    card = results.card
     focus = config.focus
-    gate_rows = {
-        row.gate: row
-        for row in session.scalars(select(GateResult).where(GateResult.run_id == run.id))
-    }
-    grade_rows = {
-        row.dimension: row
-        for row in session.scalars(select(DimensionGrade).where(DimensionGrade.run_id == run.id))
-    }
     conflicts = _conflicts(session, run.id)
     places = sorted(
         brand_places(session, brand.id), key=lambda place: (place.locality or "", place.name)
     )
     brief = session.scalars(select(Brief).where(Brief.run_id == run.id)).first()
-    gates = [gate_rows[key] for key in focus.gates if key in gate_rows]
-    grades = [grade_rows[key] for key in focus.dimensions if key in grade_rows]
+    gates = [results.gates[key] for key in focus.gates if key in results.gates]
+    grades = [results.grades[key] for key in focus.dimensions if key in results.grades]
     return LeadRecord(
         status=candidate.status,
         name=brand.name,

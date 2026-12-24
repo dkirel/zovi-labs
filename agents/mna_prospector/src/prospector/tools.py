@@ -28,7 +28,7 @@ from prospector.sources.fetch import FetchBlockedError, FetchFailedError
 from prospector.sources.page import Page
 from prospector.state import ProspectorState
 from prospector.techstack import scan_report
-from prospector.utils.urls import host_of, registrable_domain, url_matches
+from prospector.utils.urls import host_of, registrable_domain
 
 MAX_PAGE_CHARS = 18_000
 MAX_LINKS_SHOWN = 40
@@ -121,18 +121,11 @@ class Toolbox:
 
     def _web_search(self, arguments: WebSearchInput) -> str:
         try:
-            hits = self._services.gateway.search(
-                arguments.query, self._services.config.geography.country, self._context
-            )
+            hits = self._services.search(arguments.query, self._context)
         except ModelCallError as error:
             # A search only finds leads, so losing one must not end the run.
             raise ToolError("this search failed; try a different query or move on") from error
-        blocked = self._services.config.sources.fetch.blocked_domains
-        lines = [
-            f"- {hit.title} | {hit.url} | {hit.page_age or 'no date'}"
-            for hit in hits
-            if not url_matches(hit.url, blocked)
-        ]
+        lines = [f"- {hit.title} | {hit.url} | {hit.page_age or 'no date'}" for hit in hits]
         return untrusted("\n".join(lines) or "No results.", source="web search")
 
     def _fetch_page(self, arguments: FetchPageInput) -> str:

@@ -22,7 +22,7 @@ from prospector.llm.errors import BudgetExceededError, ProviderSetupError
 from prospector.prompting import prompt_versions
 from prospector.resolve.match import own_domain
 from prospector.services import Services
-from prospector.status import OUTCOMES, transition
+from prospector.status import OUTCOMES, add_candidate, transition
 from prospector.steps.priority import QueueItem, investigation_order
 from prospector.utils.urls import normalize_url, registrable_domain
 from workflows_shared.logging import get_logger
@@ -61,15 +61,7 @@ def queue_url(services: Services, url: str, name: str | None = None) -> uuid.UUI
             )
         ).first()
         if candidate is None:
-            candidate = Candidate(
-                campaign_id=campaign.id,
-                brand_id=brand.id,
-                status="discovered",
-                discovery_channels=["manual"],
-                anchors=[],
-            )
-            session.add(candidate)
-            transition(candidate, "resolved")
+            candidate = add_candidate(session, campaign.id, brand.id, ["manual"])
         if candidate.status != "investigating":
             transition(candidate, "queued", "requested by URL")
         session.flush()

@@ -9,13 +9,14 @@ from datetime import date, datetime
 from prospector.config import ResolvedConfig, load_config
 from prospector.db.session import SessionFactory, open_sessions
 from prospector.llm.costs import CostMeter, check_pricing
-from prospector.llm.gateway import ModelGateway
+from prospector.llm.gateway import CallContext, ModelGateway, SearchHit
 from prospector.llm.provider import AnthropicProvider
 from prospector.reference import ReferenceData, load_reference
 from prospector.settings import ProspectorSettings
 from prospector.sources.documents import DocumentStore
 from prospector.sources.fetch import Fetcher
 from prospector.utils.clock import utc_now
+from prospector.utils.urls import url_matches
 
 
 @dataclass(frozen=True)
@@ -30,6 +31,12 @@ class Services:
     @property
     def today(self) -> date:
         return self.now().date()
+
+    def search(self, query: str, context: CallContext) -> list[SearchHit]:
+        """Search the web in the campaign's country, without the sites that may not be read."""
+        hits = self.gateway.search(query, self.config.geography.country, context)
+        blocked = self.config.sources.fetch.blocked_domains
+        return [hit for hit in hits if not url_matches(hit.url, blocked)]
 
 
 def open_services(campaign: str, max_cost: float) -> Services:

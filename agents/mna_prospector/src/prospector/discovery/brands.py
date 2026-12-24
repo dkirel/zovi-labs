@@ -20,7 +20,7 @@ from prospector.discovery.linking import (
 from prospector.discovery.report import DiscoveryReport
 from prospector.resolve.match import Link, Record, drop_shared_domains, make_record
 from prospector.services import Services
-from prospector.status import transition
+from prospector.status import add_candidate
 from prospector.utils.urls import normalize_url
 
 
@@ -188,16 +188,9 @@ class _BrandStore:
         anchors = {item.anchor for item in members if item.anchor}
         candidate = self._candidates.get(brand.id)
         if candidate is None:
-            candidate = Candidate(
-                campaign_id=self._campaign.id,
-                brand_id=brand.id,
-                status="discovered",
-                discovery_channels=sorted(channels),
-                anchors=sorted(anchors),
+            self._candidates[brand.id] = add_candidate(
+                self._session, self._campaign.id, brand.id, channels, anchors
             )
-            self._session.add(candidate)
-            self._candidates[brand.id] = candidate
-            transition(candidate, "resolved")
             report.candidates_created += 1
         else:
             candidate.discovery_channels = sorted({*candidate.discovery_channels, *channels})

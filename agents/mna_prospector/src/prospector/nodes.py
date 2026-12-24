@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from sqlalchemy import delete, select
+from sqlalchemy.orm import Session
 
 from prospector.db.models import Brand, Brief, Claim, Document, Run, Scorecard
 from prospector.db.queries import (
@@ -54,7 +55,6 @@ class _Subject:
     """The business a run is about, and what is known of it so far."""
 
     brand: Brand
-    profile: dict[str, Any]
     pack: EvidencePack
 
 
@@ -88,6 +88,7 @@ class Nodes:
         subject = self._subject(state)
         documents = dict(state.get("documents", {}))
         with self._services.sessions() as session:
+            profile = self._profile(session, subject.brand)
             for document_id in map(str, cited_documents(session, _run_id(state))):
                 if document_id not in documents.values():
                     documents[f"d{len(documents) + 1}"] = document_id
@@ -96,7 +97,7 @@ class Nodes:
                 for alias, document_id in documents.items()
             }
         task = research_task(
-            subject.profile,
+            profile,
             self._focus,
             questions,
             self._policy.evidence.max_age_days,
@@ -190,7 +191,7 @@ class Nodes:
         run_id = _run_id(state)
         with self._services.sessions() as session:
             brand = brand_of_run(session, run_id)
-            profile = business_profile(brand, brand_places(session, brand.id))
+            profile = self._profile(session, brand)
         while True:
             with self._services.sessions() as session:
                 claim = next_unchecked_claim(session, run_id)
@@ -213,9 +214,8 @@ class Nodes:
                 continue
             with self._services.sessions.begin() as session:
                 store_verdict(session, claim.id, verdict)
-        conflicts = self._subject(state).pack.conflicts
         with self._services.sessions.begin() as session:
-            store_conflicts(session, run_id, conflicts)
+            store_conflicts(session, run_id, self._pack(session, brand).conflicts)
         return {}
 
     def grade(self, state: ProspectorState) -> dict[str, Any]:
@@ -282,10 +282,12 @@ class Nodes:
         usable = subject.pack.usable
         if not usable:
             return {}
+        with self._services.sessions() as session:
+            profile = self._profile(session, subject.brand)
         response = self._services.gateway.structured(
             "brief",
             brief_task(
-                subject.profile,
+                profile,
                 self._focus,
                 state["outcome"],
                 state["gates"],
@@ -325,11 +327,13 @@ class Nodes:
     def _subject(self, state: ProspectorState) -> _Subject:
         with self._services.sessions() as session:
             brand = brand_of_run(session, _run_id(state))
-            return _Subject(
-                brand,
-                business_profile(brand, brand_places(session, brand.id)),
-                load_pack(session, brand.id, self._policy.evidence, self._services.today),
-            )
+            return _Subject(brand, self._pack(session, brand))
+
+    def _pack(self, session: Session, brand: Brand) -> EvidencePack:
+        return load_pack(session, brand.id, self._policy.evidence, self._services.today)
+
+    def _profile(self, session: Session, brand: Brand) -> dict[str, Any]:
+        return business_profile(brand, brand_places(session, brand.id))
 
     def _context(self, state: ProspectorState, stage: str) -> CallContext:
         run_id = _run_id(state)
