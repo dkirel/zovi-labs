@@ -1,0 +1,52 @@
+version: 1
+fetch:
+  # Never fetched. A profile URL may be stored, but its page is not read.
+  blocked_domains:
+    - instagram.com
+    - linkedin.com
+    - facebook.com
+    - tiktok.com
+    - yelp.com
+    - google.com
+    - goo.gl
+    - x.com
+    - twitter.com
+  requests_per_second_per_domain: 1
+  timeout_seconds: 20
+  max_bytes: 3000000
+  cache_days: 14
+overture:
+  release: 2026-12-16.0
+  path: s3://overturemaps-us-west-2/release/{release}/theme={theme}/type={type}/*
+  min_confidence: 0.6
+  excluded_operating_status: [permanently_closed, temporarily_closed]
+matching:
+  merge_threshold: 92
+  review_threshold: 80
+  max_model_calls: 100
+# Chains and shared hosts, such as booking tools, are derived from Overture listings: `prospector
+# sync` counts how many places share a website, in the region and this far around it.
+chains:
+  margin_degrees: 8
+  min_locations: 25
+  # At least this part of the listings must carry about the same name.
+  min_name_share: 0.5
+# The open catalogue that says which website tool a third-party host belongs to.
+technologies:
+  url: https://raw.githubusercontent.com/enthec/webappanalyzer/main/src
+  categories:
+    - Appointment scheduling
+    - Reservations & delivery
+    - Ticket booking
+    - Ecommerce
+    - CMS
+    - Page builders
+    - Payment processors
+    - CRM
+    - Marketing automation
+    - Email
+    - Loyalty & rewards
+    - Reviews
+    - Live chat
+    - Tag managers
+    - Analytics

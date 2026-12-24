@@ -1,0 +1,7 @@
+version: 1
+name: diners
+focus: independent_dining
+geography: travis_county
+max_recommendations: 2
+max_investigations: 10
+max_screened: 20

@@ -3,7 +3,12 @@
 import pytest
 from pydantic import ValidationError
 
-from prospector.steps.score import DimensionAssessment, GateStatus, evaluate_candidate
+from prospector.steps.score import (
+    DimensionAssessment,
+    GateStatus,
+    ScoringRules,
+    evaluate_candidate,
+)
 
 WEIGHTS: dict[str, float] = {
     "demand": 30,
@@ -79,14 +84,16 @@ def test_worked_examples(
     outcome: str,
 ) -> None:
     result = evaluate_candidate(
-        weights=WEIGHTS,
-        assessments=assessments,
-        required_dimensions={"demand"},
-        minimum_strengths={"demand": "moderate"},
-        gates=GATES,
-        must_pass_gates=MUST_PASS,
-        min_coverage=0.75,
-        min_fit_floor=50,
+        ScoringRules(
+            weights=WEIGHTS,
+            required_dimensions={"demand"},
+            minimum_strengths={"demand": "moderate"},
+            must_pass_gates=MUST_PASS,
+            min_coverage=0.75,
+            min_fit_floor=50,
+        ),
+        GATES,
+        assessments,
     )
 
     assert result.fit == pytest.approx(fit)
@@ -98,14 +105,11 @@ def test_worked_examples(
 
 def test_no_evidence_has_zero_floor_and_full_ceiling() -> None:
     result = evaluate_candidate(
-        weights=WEIGHTS,
-        assessments={},
-        required_dimensions=set(),
-        minimum_strengths={},
-        gates=GATES,
-        must_pass_gates=MUST_PASS,
-        min_coverage=0.75,
-        min_fit_floor=50,
+        ScoringRules(
+            weights=WEIGHTS, must_pass_gates=MUST_PASS, min_coverage=0.75, min_fit_floor=50
+        ),
+        GATES,
+        {},
     )
 
     assert result.fit is None
@@ -126,14 +130,11 @@ def test_grade_requires_a_strength() -> None:
 def test_coverage_threshold(known_weight: int, expected: str) -> None:
     weights = {"known": float(known_weight), "unknown": float(100 - known_weight)}
     result = evaluate_candidate(
-        weights=weights,
-        assessments={"known": DimensionAssessment(grade=4, strength="strong")},
-        required_dimensions=set(),
-        minimum_strengths={},
-        gates={"gate": "pass"},
-        must_pass_gates={"gate"},
-        min_coverage=0.75,
-        min_fit_floor=50,
+        ScoringRules(
+            weights=weights, must_pass_gates={"gate"}, min_coverage=0.75, min_fit_floor=50
+        ),
+        {"gate": "pass"},
+        {"known": DimensionAssessment(grade=4, strength="strong")},
     )
     assert result.outcome == expected
 
@@ -141,14 +142,11 @@ def test_coverage_threshold(known_weight: int, expected: str) -> None:
 def test_gate_failure_rejects_candidate() -> None:
     gates: dict[str, GateStatus] = {**GATES, "sector_fit": "fail"}
     result = evaluate_candidate(
-        weights=WEIGHTS,
-        assessments={},
-        required_dimensions=set(),
-        minimum_strengths={},
-        gates=gates,
-        must_pass_gates=MUST_PASS,
-        min_coverage=0.75,
-        min_fit_floor=50,
+        ScoringRules(
+            weights=WEIGHTS, must_pass_gates=MUST_PASS, min_coverage=0.75, min_fit_floor=50
+        ),
+        gates,
+        {},
     )
     assert result.outcome == "rejected"
     assert "gate_failed:sector_fit" in result.blockers
@@ -160,23 +158,17 @@ def test_adding_evidence_never_lowers_floor_and_removing_never_raises_it() -> No
         for grade in range(5):
             known = {"known": DimensionAssessment(grade=grade, strength="moderate")}
             without = evaluate_candidate(
-                weights=weights,
-                assessments={},
-                required_dimensions=set(),
-                minimum_strengths={},
-                gates={"gate": "pass"},
-                must_pass_gates={"gate"},
-                min_coverage=0.75,
-                min_fit_floor=0,
+                ScoringRules(
+                    weights=weights, must_pass_gates={"gate"}, min_coverage=0.75, min_fit_floor=0
+                ),
+                {"gate": "pass"},
+                {},
             )
             with_grade = evaluate_candidate(
-                weights=weights,
-                assessments=known,
-                required_dimensions=set(),
-                minimum_strengths={},
-                gates={"gate": "pass"},
-                must_pass_gates={"gate"},
-                min_coverage=0.75,
-                min_fit_floor=0,
+                ScoringRules(
+                    weights=weights, must_pass_gates={"gate"}, min_coverage=0.75, min_fit_floor=0
+                ),
+                {"gate": "pass"},
+                known,
             )
             assert with_grade.fit_floor >= without.fit_floor

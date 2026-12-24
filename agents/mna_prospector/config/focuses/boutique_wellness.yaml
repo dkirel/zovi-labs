@@ -15,7 +15,27 @@ exclude:
   - hotel or residential amenities not open to the public
   - online-only businesses
 discovery:
-  overture_taxonomy: []
+  # taxonomy.primary IDs, reviewed against Overture release 2026-12-16.0. The generic `gym`,
+  # `massage_therapy` and `fitness_trainer` IDs are left out: they add about 19,000 Florida
+  # records, mostly chains and sole practitioners.
+  overture_taxonomy:
+    - fitness_studio
+    - pilates_studio
+    - yoga_studio
+    - barre_class
+    - cycling_class
+    - cycle_studio
+    - boxing_class
+    - boxing_gym
+    - aerial_fitness_center
+    - sauna
+    - public_bath_house
+    - float_spa
+    - cryotherapy
+    - day_spa
+    - health_spa
+    - health_and_wellness_club
+    - wellness_service
   search_templates:
     - "best new {term} {place}"
     - "{term} opening {place}"

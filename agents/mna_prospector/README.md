@@ -1,23 +1,125 @@
 # M&A Prospector
 
-An independent, evidence-driven acquisition research prototype. It is designed to find overlooked businesses that fit a configurable investment focus and prepare concise briefs for human review. It does not contact companies or people, and it is not affiliated with or endorsed by any investment firm.
+An independent, evidence-driven acquisition research prototype. It finds overlooked businesses that fit a configurable investment focus and writes a brief on each for a person to review. It does not contact companies or people, and it is not affiliated with or endorsed by any investment firm.
+
+[`SPEC.md`](SPEC.md) describes the full design.
+
+## What you get
+
+A list of qualified leads as a web page, a CSV and a JSON file. Each lead has:
+
+- its website, listed locations and phone numbers
+- a scorecard: fit, coverage, and a grade with a reason and sources for each dimension
+- a pass, fail or unknown for each gate, with the evidence behind it
+- a brief: why it fits, the case against, ownership, technology, why now, and first questions for the founder
+- every checked claim with its exact quote, date and link
+- a list of what is not known
+
+Businesses that fall short are listed too, with the reason.
 
 ## Status
 
-M0 is the current implementation milestone: workspace and CI wiring, validated campaign configuration, deterministic scoring, a model-client protocol with a fake implementation, and an isolated application-schema migration. Discovery, live model calls, investigation, and review UI are not implemented yet. Work proceeds one milestone at a time; M1 requires written review approval before M2.
+It runs end to end, but it has only been tested offline, with a scripted model and synthetic web pages, and on map data for Florida. **The quality of real briefs has not been reviewed yet.** That review is the M1 checkpoint in the spec.
+
+| Milestone | State |
+|---|---|
+| M0 Foundation | Done |
+| M1 Evidence, judge, challenge, brief | Built. A person still has to approve a real brief |
+| M2 Discovery, matching, screening | Built. No live run yet |
+| M3 Business registries and Form D | Not built. The report says these were not checked |
+| M4 Investigator with budgets and resume | Built. No live run yet |
+| M5 Review UI | Not built. The report file stands in for it |
+| M6 Evals, Docker image, tracing | Not built |
+
+Pages that need JavaScript to show their text are not rendered, so some modern sites give little evidence.
 
 ## Setup
 
-From the repository root, run `make setup`. Copy `.env.example` to `.env` and set `DATABASE_URL` for local database work. Start local Postgres with `docker compose -f deploy/docker-compose.yml up -d postgres`, then apply the application migration with `make prospector-migrate`.
+Run everything from the repository root.
 
-Config is loaded from this folder by default. Set `PROSPECTOR_CONFIG_DIR` to use another config directory. The `data/` directory is ignored by git and reserved for local checkpoints and outputs.
+1. `make setup`
+2. `cp .env.example .env`, then set `ANTHROPIC_API_KEY` and `DATABASE_URL`. For the local database below, use `postgresql://user:password@localhost:5432/zovi`.
+3. `docker compose -f deploy/docker-compose.yml up -d postgres`
+4. `make prospector-migrate`
+5. `uv run prospector sync` fetches the reference data described below. It is free and takes a few minutes the first time.
+6. `uv run prospector check` confirms the config, prices, database and key without spending anything.
+
+`PROSPECTOR_OPERATOR_CONTACT` is optional. If you set it, every website that is visited sees it.
+
+## Run
+
+Start with one business you know, to judge the quality of a brief:
+
+```bash
+uv run prospector run-one --url https://example.com --max-cost 3 --force-brief
+```
+
+Then run the whole campaign:
+
+```bash
+uv run prospector prospect --limit 5 --max-cost 15
+```
+
+This discovers, screens and investigates, then writes the report to `agents/mna_prospector/data/reports/`.
+
+| Command | What it does | Paid |
+|---|---|---|
+| `check` | Checks the setup | no |
+| `sync` | Fetches reference data that is missing. `--refresh` fetches all of it again | no |
+| `discover` | Finds businesses in Overture Maps and web search. `--free` uses map data only | yes |
+| `screen` | Reads home pages and drops clear mismatches | yes |
+| `run` | Investigates queued businesses. `--dry-run` shows the plan and the most it can cost | yes |
+| `run-one` | Researches one business from its website | yes |
+| `prospect` | Runs all the steps, `sync` included | yes |
+| `report` | Writes the report again | no |
+| `calls` | Lists model calls that were cut off, and allows a retry | no |
+
+### Cost and interruptions
+
+- `--max-cost` is a hard limit for the command. A business also has its own limit, $2.50 by default (`config/policy.yaml`).
+- When the limit is reached, run the same command again to continue. Finished model calls are stored and not paid for twice.
+- A call that was cut off may have been billed, so it is not repeated by itself. `prospector calls` lists it, and `prospector calls --retry <id>` followed by `prospector run --retry-failed` sends it again.
+- Paid commands stop if the prices in `config/models.yaml` are older than 90 days.
+
+## Change the target
+
+A campaign in `config/campaigns/` joins a focus (sector, gates and rubric) with a geography. Add YAML files for a new sector or place and pass `--campaign <name>`. No code change is needed, and a test runs a second sector and state to prove it. `config/sources.yaml` holds the blocked sites, the data sources and their thresholds. Run `prospector sync` after changing a region or a source.
+
+## Reference data
+
+Config holds choices. Facts about the world are not kept in this repository: `prospector sync` derives them from public sources and stores them in the database (`prospector.reference_sets`).
+
+| Data | Derived from | Used to |
+|---|---|---|
+| Outline of the region | Overture Maps divisions | Keep only places inside the region |
+| Chains | Websites that at least 25 listings share under one name, in the region and 8° around it | Drop chain locations before any paid step |
+| Shared hosts | Websites that listings with unrelated names share, such as booking tools | Avoid merging unrelated businesses |
+| Website tools | The open [webappanalyzer](https://github.com/enthec/webappanalyzer) catalogue | Name the tools a website uses |
+
+Smaller chains are left to the home-page check. The thresholds are in `config/sources.yaml`.
+
+## Code map
+
+| Path in `src/prospector/` | What it holds |
+|---|---|
+| `cli.py`, `runner.py` | Commands, and running a campaign |
+| `reference.py`, `sources/` | Reference data, and everything read from outside |
+| `discovery/`, `resolve/` | Finding businesses, and the rules that group them into brands |
+| `graph.py`, `nodes.py`, `tools.py` | The investigation of one business |
+| `steps/` | Screening, checking, grading, scoring, challenge and brief |
+| `evidence/` | Quotes, origins, freshness, conflicts and ownership rules |
+| `llm/` | Model calls: provider, costs and limits, call log |
+| `report/` | The lead report |
+| `db/` | Tables, sessions and stored results |
 
 ## Test and lint
 
-From the repository root:
+```bash
+uv run pytest agents/mna_prospector
+```
 
-- `uv run pytest agents/mna_prospector`
-- `make lint`
-- `make test`
+```bash
+make lint
+```
 
-Tests use synthetic config and a fake model client; they do not call the network or paid APIs. Database smoke tests use `TEST_DATABASE_URL` and skip locally when it is unset. CI supplies Postgres and treats skipped database tests as failures.
+Tests use synthetic pages and a scripted model. They never use the network or a paid API. The Postgres tests need `TEST_DATABASE_URL`, and **they drop the `prospector` schema's tables in that database**, so never point it at your working one. They are skipped locally when it is unset, and CI treats a skip as a failure.

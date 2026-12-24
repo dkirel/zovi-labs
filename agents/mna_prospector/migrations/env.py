@@ -21,8 +21,21 @@ src_path = project_root / "src"
 if str(src_path) not in sys.path:
     sys.path.insert(0, str(src_path))
 
-# Domain models are added in later milestones; M0 has no ORM metadata.
-target_metadata = None
+from prospector.db.models import Base  # noqa: E402  (needs the path set above)
+
+target_metadata = Base.metadata
+
+
+def include_name(name: str | None, type_: str, parent_names: object) -> bool:
+    """Compare only this application's schema; the database may be shared."""
+    return type_ != "schema" or name == "prospector"
+
+
+def include_object(
+    item: object, name: str | None, type_: str, reflected: bool, compare_to: object
+) -> bool:
+    """Ignore tables that Alembic does not own: the checkpointer's and the M0 smoke table."""
+    return not (type_ == "table" and reflected and compare_to is None)
 
 
 def _database_url() -> str:
@@ -45,6 +58,8 @@ def run_migrations_offline() -> None:
         dialect_opts={"paramstyle": "named"},
         version_table_schema="prospector",
         include_schemas=True,
+        include_name=include_name,
+        include_object=include_object,
     )
     with context.begin_transaction():
         context.run_migrations()
@@ -58,6 +73,9 @@ def run_migrations_online() -> None:
         section,
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        # By default a role named like the schema gets that schema as its default one, which
+        # Alembic then reports without a name, so `include_name` would skip it.
+        connect_args={"options": "-csearch_path=public"},
     )
     with connectable.connect() as connection:
         connection.execute(text("CREATE SCHEMA IF NOT EXISTS prospector"))
@@ -67,6 +85,8 @@ def run_migrations_online() -> None:
             target_metadata=target_metadata,
             version_table_schema="prospector",
             include_schemas=True,
+            include_name=include_name,
+            include_object=include_object,
         )
         with context.begin_transaction():
             context.run_migrations()

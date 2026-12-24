@@ -1,0 +1,41 @@
+version: 1
+name: independent_dining
+thesis: Independent restaurants with a loyal following and a format that travels.
+include: [independent restaurants]
+exclude: [ghost kitchens, franchises]
+discovery:
+  overture_taxonomy: [restaurant]
+  search_templates: ["best {term} {place}"]
+  search_terms: [taqueria]
+  max_searches: 2
+gates:
+  dine_in:
+    kind: standard
+    question: Can customers eat on the premises?
+    must_pass: true
+  outside_money:
+    kind: ownership
+    ownership_scope: capital
+    question: Is there explicit evidence for or against institutional investors?
+  who_controls:
+    kind: ownership
+    ownership_scope: control
+    question: Is there explicit evidence of who controls it?
+dimensions:
+  pull:
+    weight: 60
+    required: true
+    independent_from_grade: 3
+    min_strength: moderate
+    question: Do diners go out of their way for it?
+    anchors: {0: Evidence of falling demand, 1: Evidence it is interchangeable, 2: Favorable coverage, 3: Clear excess demand, 4: Sustained excess demand in several sources}
+  repeatability:
+    weight: 40
+    question: Could the format travel?
+    anchors: {0: Evidence it cannot be repeated, 1: Evidence of a failed second site, 2: Repeatable format, 3: Two sites, 4: Many sites with a team}
+questions:
+  - {id: basics, serves: [dine_in], ask: "What does it serve and where?"}
+  - {id: owners, serves: [outside_money, who_controls], ask: "Who owns or funds it?"}
+  - {id: queue, serves: [pull], ask: "What shows demand?"}
+  - {id: format, serves: [repeatability], ask: "What shows that the format repeats?"}
+triggers: [new location]

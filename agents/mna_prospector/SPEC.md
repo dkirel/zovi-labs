@@ -71,7 +71,7 @@ Targets are starting assumptions. Report actual counts, not only percentages, be
 | Quality checks | The root `ruff`, `pyright` and `pytest` config. Add `prospector` to isort's `known-first-party`. No separate linter, type checker or lockfile |
 | Orchestration | LangGraph. SQLite checkpointer locally, Postgres when deployed, chosen by a setting |
 | Settings and logging | `workflows_shared` (`Settings`, `get_logger`). Subclass `Settings` for Prospector-only values |
-| Models | Anthropic Python SDK, called only through `src/prospector/llm.py` |
+| Models | Anthropic Python SDK, called only through `src/prospector/llm/` |
 | Database | Postgres 16 in its own `prospector` schema, SQLAlchemy 2 with `psycopg` 3, Alembic |
 | Geodata | DuckDB reading Overture Maps Places GeoParquet, pinned to a recorded release and queried with the current `taxonomy` fields |
 | Fetching | `httpx` and `trafilatura`, with Playwright as fallback |
@@ -132,7 +132,7 @@ Cost accounting must include both token charges and Anthropic server-tool charge
 
 Steps 1 to 3 are batch jobs over Postgres. Steps 4 to 9 are one graph run per candidate, with bounded concurrency (default 4). Steps 4a, 4b and the follow-up are the same agent with different questions and budgets.
 
-**LLM-as-judge boundary:** once the candidate's research batch is complete (or a research stage stops), the `verify` step first screens and labels the evidence; then `grade` is invoked as a fresh model request using only the verified, current evidence pack, unresolved conflicts, campaign rubric and gate definitions. It does not receive the investigator's transcript, hidden reasoning, proposed grades or unsupported claims. This is a new model-call context, not a second LangGraph agent or a new candidate thread: the investigation and evaluator steps remain in the same resumable per-candidate graph run, while `llm.py` sends the judge request without prior conversation messages. The judge cites stored claim IDs; deterministic code checks every cited claim and applies all scoring, ownership, freshness, strength, coverage and recommendation rules. A separate `challenge` call later reviews the evidence and provisional scorecard for counterarguments; it does not replace the judge or directly set the final score.
+**LLM-as-judge boundary:** once the candidate's research batch is complete (or a research stage stops), the `verify` step first screens and labels the evidence; then `grade` is invoked as a fresh model request using only the verified, current evidence pack, unresolved conflicts, campaign rubric and gate definitions. It does not receive the investigator's transcript, hidden reasoning, proposed grades or unsupported claims. This is a new model-call context, not a second LangGraph agent or a new candidate thread: the investigation and evaluator steps remain in the same resumable per-candidate graph run, while the `llm/` package sends the judge request without prior conversation messages. The judge cites stored claim IDs; deterministic code checks every cited claim and applies all scoring, ownership, freshness, strength, coverage and recommendation rules. A separate `challenge` call later reviews the evidence and provisional scorecard for counterarguments; it does not replace the judge or directly set the final score.
 
 **Human review is a database queue, not a LangGraph `interrupt`.** A review may take weeks and nothing waits on it. Choosing "needs research" starts a new run seeded with the reviewer's question.
 
@@ -169,10 +169,9 @@ agents/mna_prospector/
   config/
     policy.yaml              # evidence and recommendation floors for every campaign
     models.yaml              # model per role, prices
-    sources.yaml             # blocked domains, rate limits, franchise list
+    sources.yaml             # blocked domains, rate limits, data sources and thresholds
     focuses/boutique_wellness.yaml
     geographies/florida.yaml
-    geographies/boundaries/  # GeoJSON
     campaigns/v1.yaml
   src/prospector/
     graph.py                 # builds and compiles the graph
@@ -183,14 +182,23 @@ agents/mna_prospector/
     cli.py
     config.py                # pydantic models, validated at startup
     settings.py              # subclass of workflows_shared Settings
-    llm.py                   # the only module that calls a model
-    db/
-    sources/                 # overture.py, form_d.py, search.py, fetch.py
+    schemas.py               # base for every strict pydantic model
+    services.py              # what a run needs: config, database, model gateway, fetcher
+    runner.py                # runs candidates and campaigns
+    reference.py             # reference data, derived from public sources (6.6)
+    llm/                     # the only package that calls a model
+                             #   provider.py, costs.py, call_log.py, gateway.py, errors.py
+    db/                      # models.py, session.py, results.py
+    discovery/               # places.py, search.py, linking.py, brands.py, run.py
+    sources/                 # overture.py, technologies.py, form_d.py, fetch.py
       registries/            # base.py (protocol), fl_sunbiz.py
     resolve/                 # normalize.py, match.py
-    evidence/                # quotes.py, dedupe.py, freshness.py, conflicts.py, ownership.py
-    steps/                   # discover.py, screen.py, priority.py, score.py
-    techstack/               # signatures.yaml, detect.py
+    evidence/                # quotes.py, dedupe.py, freshness.py, conflicts.py, ownership.py,
+                             #   pack.py, render.py
+    steps/                   # screen.py, priority.py, verify.py, grade.py, score.py,
+                             #   challenge.py, brief.py
+    techstack.py             # names the tools a website uses
+    report/                  # build.py, models.py, write.py, templates/
   evals/
     run.py
     templates/               # blank labelling files with instructions
@@ -218,7 +226,7 @@ Keep these minimal and call them out in the pull request:
 | Root `Makefile` | `prospector-migrate` in M0; `prospector-review` in M5 | M0, M5 |
 | `agents/README.md`, `docs/decisions/` | List the agent; one decision record per major choice, using the next free number | M0, M5 |
 
-Do not change `pipelines/`. Do not move code into `shared/` until a second project needs it, which includes `llm.py`.
+Do not change `pipelines/`. Do not move code into `shared/` until a second project needs it, which includes `llm/`.
 
 **What stays out of git:** fetched pages, downloaded datasets, briefs, labels, reviewer notes and eval results about real companies. They go in `data/`, which the root `.gitignore` already covers. Test fixtures are synthetic, not copies of real websites.
 
@@ -396,15 +404,22 @@ name: florida
 country: US
 region: FL
 place_names: [Miami, Fort Lauderdale, West Palm Beach, Tampa, St. Petersburg, Orlando, Jacksonville, Gainesville, Tallahassee, Pensacola, Sarasota, Naples, Fort Myers, Key West]  # search anchors, not an exhaustive municipality list
-bbox: {west: -87.64, south: 24.39, east: -80.03, north: 31.01}  # statewide prefilter only; exact boundary is authoritative
-boundary_file: boundaries/florida.geojson
-boundary_source: null          # select and document before M2: publisher, version/date, URL, and license
 registries: [fl_sunbiz]
 ```
 
 ### 6.5 The one limit on "configuration only"
 
-Every state publishes business registry data differently. A campaign can change geography by config alone only when no new registry adapter is required. With `registries: []` there is no registry lookup, and briefs say so. Adding that state's registry later means one new adapter behind the `Registry` protocol, with no other code change. Overture, Form D, search and website research are intended to work across the US, subject to validating the geography boundary and source coverage.
+Every state publishes business registry data differently. A campaign can change geography by config alone only when no new registry adapter is required. With `registries: []` there is no registry lookup, and briefs say so. Adding that state's registry later means one new adapter behind the `Registry` protocol, with no other code change. Overture, Form D, search and website research are intended to work across the US, subject to source coverage.
+
+### 6.6 Reference data is derived, not configured
+
+Config holds choices: thresholds, taxonomy values, search terms, budgets. Facts about the world never enter the repository. `prospector sync` derives them from public sources and stores them in `reference_sets`, keyed by the release and settings they came from:
+
+- **Region outline:** the Overture `division_area` of the region, territorial waters included, so that islands and piers count.
+- **Chains and shared hosts:** the domains that several Overture listings share, within the region and `chains.margin_degrees` around it. One name on most listings is a chain; many unrelated names are a shared host.
+- **Website tools:** an open technology catalogue. A domain that several tools could claim names none.
+
+Commands that need the data stop and ask for `prospector sync` when it is missing.
 
 ---
 
@@ -551,7 +566,7 @@ Enforce this in code: ownership gates accept only `ownership_statement`, `invest
 
 Two channels feed one list:
 
-1. **Overture:** pin a dated release; query the bounding box as a prefilter, confirm points against the documented Florida boundary, filter using configured `taxonomy.primary`/`taxonomy.hierarchy` values, and retain only records whose current `operating_status` is compatible with the configured open-place policy. Preserve each record's source attribution/license, GERS ID when present, and confidence as a relative quality signal—not a calibrated probability. Do not query the removed legacy `categories` field.
+1. **Overture:** pin a dated release; query the bounding box of the region outline (6.6) as a prefilter, confirm points against the outline, filter using configured `taxonomy.primary`/`taxonomy.hierarchy` values, and retain only records whose current `operating_status` is compatible with the configured open-place policy. Preserve each record's source attribution/license, GERS ID when present, and confidence as a relative quality signal—not a calibrated probability. Do not query the removed legacy `categories` field.
 2. **Search leads:** run the focus `search_templates` across configured Florida search anchors within `max_searches`. Anchors are a prioritization strategy, not proof of statewide coverage; persist the anchor/channel for each query, report discovery and screening counts by anchor, and report recall against the independent Florida reference list. Extract names from fetched pages only.
 
 Record which channel found each candidate. Log counts at each filter. Re-running the same release creates no duplicates.
@@ -559,7 +574,7 @@ Record which channel found each candidate. Log counts at each filter. Re-running
 ### 10.2 Resolve
 
 1. Normalize names, phones, domains and addresses.
-2. Group places by registrable domain. Ignore shared hosts such as booking, link-in-bio and social domains.
+2. Group places by registrable domain. Ignore shared hosts such as booking, link-in-bio and social domains (6.6).
 3. Compare the remainder by phone, address and name similarity.
 4. Auto-merge above the high threshold, keep separate below the low one, and send the middle band to the `match` model.
 5. Store the method and confidence for every link. Merges must be reversible.
@@ -568,7 +583,7 @@ Trade name and legal name usually differ. Match entities through address, websit
 
 ### 10.3 Screen
 
-Apply the franchise list, then the `screen` model on homepage text only. It returns a decision, a quote and an interest signal of `high`, `normal` or `low`. Screen out only on a clear mismatch with a `must_pass` gate. **When unsure, keep the brand:** a wasted investigation is cheap, and a missed exceptional brand is not.
+Drop known chains (6.6), then the `screen` model on homepage text only. It returns a decision, a quote and an interest signal of `high`, `normal` or `low`. Screen out only on a clear mismatch with a `must_pass` gate. **When unsure, keep the brand:** a wasted investigation is cheap, and a missed exceptional brand is not.
 
 Investigate in order of interest signal, then sites, then name, up to `max_investigations`. Reserve 20% of slots for a random sample of `normal` and `low` brands, with a stored seed. This shows whether screening is hiding good candidates.
 
@@ -593,7 +608,7 @@ The agent works down that list. It should seek evidence that would *lower* its v
 | `fetch_page(url)` | Fetches under section 7 rules, stores a document, returns its ID and text |
 | `lookup_registry(name, address)` | Queries the geography's registries, or returns `unavailable` |
 | `lookup_form_d(name, people)` | Queries local Form D data |
-| `detect_tech_stack(domain)` | Rule-based signatures; no model. Stores its findings as a document that claims can quote |
+| `detect_tech_stack(domain)` | Matches third-party hosts with the tool catalogue (6.6); no model. Stores its findings as a document that claims can quote |
 | `record_claim(...)` | Runs the quote check, then stores |
 | `mark_question(id, status, note)` | `answered` or `unresolvable` |
 
@@ -716,7 +731,7 @@ It binds to localhost and has no authentication in v1. State that in the README.
 
 ## 12. Model calls, cost and security
 
-- `llm.py` handles structured output validation, retries with backoff, prompt versioning, caching, and token and cost logging. No other module imports the Anthropic SDK.
+- The `llm/` package handles structured output validation, retries with backoff, prompt versioning, caching, and token and cost logging. No other code imports the Anthropic SDK.
 - Read prices from `config/models.yaml`, with an `as_of` date and official pricing URL. Paid runs fail closed if a required price is missing or past its configured review age. Include per-model input/output token rates, applicable cache rates, and server-tool search charges; update them from current official pricing rather than requiring ad hoc manual edits before M1.
 - `--max-cost` is required on any command that makes paid calls. Stop cleanly on reaching it.
 - `--dry-run` prints the number of brands and an estimated cost.
@@ -791,7 +806,7 @@ The Prospector CI job runs tests without network/API credentials, starts a Postg
 >
 > Any "no" on the substance of 1, 3, 4 or 5, or "yes" on 2, means revise the rubric, prompts or rules and repeat M1.
 
-**M2. Discovery and resolution.** Both discovery channels, normalization, matching, franchise list, screening.
+**M2. Discovery and resolution.** Both discovery channels, normalization, matching, chain screening, screening.
 *Done when:* a run produces a deduplicated Florida-wide candidate set within the configured release/search/investigation limits; a re-run adds no duplicates; discovery and screening counts are reported by search anchor/channel; the portability test passes through screening; recall is reported against the user's Florida reference list, or marked not run. Do not describe bounded results as an exhaustive statewide list.
 
 **M3. Ownership data.** Registry protocol, Sunbiz adapter, Form D ingest, lookups, entity linking.

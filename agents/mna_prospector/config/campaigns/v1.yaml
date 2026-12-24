@@ -4,3 +4,6 @@ focus: boutique_wellness
 geography: florida
 max_recommendations: 10
 max_investigations: 60
+max_screened: 300            # homepages read by the screen model in one campaign
+exploration_share: 0.2       # investigation slots kept for a random sample of lower-interest brands
+sample_seed: 7

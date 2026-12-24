@@ -2,12 +2,6 @@ version: 1
 name: florida
 country: US
 region: FL
+# Where searches look. A choice of anchors, not a list of every town.
 place_names: [Miami, Fort Lauderdale, West Palm Beach, Tampa, St. Petersburg, Orlando, Jacksonville, Gainesville, Tallahassee, Pensacola, Sarasota, Naples, Fort Myers, Key West]
-bbox:
-  west: -87.64
-  south: 24.39
-  east: -80.03
-  north: 31.01
-boundary_file: boundaries/florida.geojson
-boundary_source: null
 registries: [fl_sunbiz]

@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leads: {{ report.campaign }}</title>
+<style>
+:root { --ink:#1d2421; --soft:#5b6660; --line:#d9ddd8; --paper:#fbfbf8; --tint:#eef1ec; --accent:#1f5c48; --warn:#8a4b08; --bad:#98281f; }
+@media (prefers-color-scheme: dark) { :root { --ink:#e8ebe7; --soft:#a3ada7; --line:#38413c; --paper:#161a18; --tint:#212724; --accent:#7cc7a8; --warn:#e5a95c; --bad:#ee8f86; } }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--paper); color:var(--ink); font:16px/1.55 system-ui, sans-serif; }
+main { max-width:920px; margin:0 auto; padding:32px 20px 80px; }
+h1 { font-size:1.75rem; line-height:1.2; margin:0 0 8px; }
+h2 { font-size:1.25rem; margin:48px 0 12px; }
+h3 { font-size:1.35rem; line-height:1.25; margin:0; }
+h4 { font-size:1rem; margin:24px 0 6px; }
+p { margin:0 0 10px; max-width:70ch; } ul, ol { margin:0 0 10px; padding-left:20px; } li { max-width:70ch; margin-bottom:4px; }
+a { color:var(--accent); overflow-wrap:anywhere; } a:focus-visible, summary:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.soft { color:var(--soft); } .notice { background:var(--tint); padding:12px 16px; border-radius:6px; }
+.scroll { overflow-x:auto; } table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; }
+th, td { text-align:left; vertical-align:top; padding:8px 12px 8px 0; border-bottom:1px solid var(--line); }
+th { font-weight:600; color:var(--soft); font-size:.875rem; } td.n, th.n { text-align:right; white-space:nowrap; }
+article { border-top:2px solid var(--ink); padding:20px 0 28px; margin-top:28px; }
+.lead { font-size:1.125rem; margin:10px 0 14px; }
+.unknowns { background:var(--tint); border-radius:6px; padding:12px 16px 6px; margin:16px 0; } .unknowns h4 { margin-top:0; color:var(--warn); }
+.cite { font-size:.75rem; vertical-align:super; line-height:0; margin-left:3px; text-decoration:none; }
+.pass { color:var(--accent); } .unknown, .weak { color:var(--warn); } .fail { color:var(--bad); } .pass, .unknown, .weak, .fail { font-weight:600; }
+summary { cursor:pointer; font-weight:600; margin:16px 0 8px; } blockquote { margin:4px 0; padding-left:12px; border-left:2px solid var(--line); color:var(--soft); }
+li:target { background:var(--tint); }
+@media print { details { display:block; } article { break-before:page; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Acquisition leads: {{ report.campaign }}</h1>
+<p class="soft">{{ report.geography | words | capitalize }}. Generated {{ report.generated_at.strftime('%Y-%m-%d %H:%M UTC') }}. {{ report.thesis }}</p>
+<p class="notice">Researched and graded by a model, and not yet reviewed by a person. Open the sources before you act on a claim. Business registries and Form D filings were not checked.</p>
+
+{% set qualified = report.section('recommended') %}
+<h2>{{ qualified | length }} recommended</h2>
+<p>A lead is recommended when every required gate passes, at least {{ (report.min_coverage * 100) | round | int }}% of the rubric is backed by evidence, and its floor is {{ report.min_fit_floor | round | int }} or more. The floor counts every unknown as zero, and the list is ranked by it.</p>
+{% if qualified %}
+<div class="scroll"><table>
+<thead><tr><th class="n">Rank</th><th>Business</th><th class="n">Floor</th><th class="n">Fit</th><th class="n">Coverage</th><th>Unknown gates</th><th>Bottom line</th></tr></thead>
+<tbody>
+{% for lead in qualified %}
+<tr><td class="n">{{ lead.rank or 'over limit' }}</td><td><a href="#{{ lead.run_id }}">{{ lead.name }}</a></td><td class="n">{{ '%.1f' | format(lead.score.fit_floor) }}</td><td class="n">{{ '%.1f' | format(lead.score.fit) }}</td><td class="n">{{ '%.0f%%' | format(lead.score.coverage * 100) }}</td><td>{{ lead.gates | selectattr('result', 'equalto', 'unknown') | map(attribute='name') | join(', ') or 'none' }}</td><td>{{ lead.brief.bottom_line.text if lead.brief else '' }}</td></tr>
+{% endfor %}
+</tbody></table></div>
+{% else %}
+<p>No business met the bar. The list is never padded.</p>
+{% endif %}
+
+{% for status, title in sections %}
+{% set leads = report.section(status) %}
+{% if leads %}
+<h2>{{ title }} ({{ leads | length }})</h2>
+{% for lead in leads %}
+{% set numbers = {} %}
+{% for claim in lead.claims if claim.support == 'supported' %}{% set _ = numbers.update({claim.id: loop.index}) %}{% endfor %}
+{% macro c(ids) -%}
+{% for id in ids if id in numbers %}<a class="cite" href="#{{ lead.run_id }}-{{ id }}" aria-label="Source {{ numbers[id] }}">{{ numbers[id] }}</a>{% endfor %}
+{%- endmacro %}
+<article id="{{ lead.run_id }}">
+<h3>{% if lead.rank %}{{ lead.rank }}. {% endif %}{{ lead.name }}</h3>
+<p class="soft">{% if lead.website | web_url %}<a href="{{ lead.website }}" rel="noopener noreferrer">{{ lead.website }}</a> {% endif %}{{ lead.locations | map(attribute='locality') | select | unique | join(', ') }}</p>
+{% set brief = lead.brief %}
+{% if brief %}<p class="lead">{{ brief.bottom_line.text }}{{ c(brief.bottom_line.claim_ids) }}</p>
+<p>{{ brief.what_it_sells.text }}{{ c(brief.what_it_sells.claim_ids) }} {{ brief.locations.text }}{{ c(brief.locations.claim_ids) }}</p>{% endif %}
+
+<h4>Scorecard</h4>
+{% if lead.dimensions %}
+<p>Fit <strong>{{ '%.1f' | format(lead.score.fit) if lead.score.fit is not none else 'unknown' }}</strong> on what is known. Coverage <strong>{{ '%.0f%%' | format(lead.score.coverage * 100) }}</strong>. Range from floor to ceiling <strong>{{ '%.1f' | format(lead.score.fit_floor) }} to {{ '%.1f' | format(lead.score.fit_ceiling) }}</strong>.</p>
+<div class="scroll"><table>
+<thead><tr><th>Dimension</th><th class="n">Weight</th><th class="n">Grade</th><th>Evidence</th><th>Why</th></tr></thead>
+<tbody>
+{% for item in lead.dimensions %}
+<tr><td>{{ item.name }}</td><td class="n">{{ '%g' | format(item.weight) }}</td><td class="n">{% if item.grade is none %}<span class="unknown">unknown</span>{% else %}{{ item.grade }} of 4{% endif %}</td><td>{% if item.strength %}<span class="{{ item.strength }}">{{ item.strength }}</span>{% else %}none{% endif %}</td><td>{{ item.rationale }}{{ c(item.claim_ids) }}{% if item.adjustments %} <span class="soft">Adjusted by rule: {{ item.adjustments | join('; ') }}.</span>{% endif %}</td></tr>
+{% endfor %}
+</tbody></table></div>
+{% else %}
+<p>Not graded. Research stopped when a gate failed.</p>
+{% endif %}
+<div class="scroll"><table>
+<thead><tr><th>Gate</th><th>Result</th><th>Why</th></tr></thead>
+<tbody>
+{% for gate in lead.gates %}
+<tr><td>{{ gate.name }}</td><td><span class="{{ gate.result }}">{{ gate.result }}</span>{% if gate.basis %} <span class="soft">({{ gate.basis }})</span>{% endif %}</td><td>{{ gate.rationale }}{{ c(gate.claim_ids) }}{% if gate.adjustments %} <span class="soft">Adjusted by rule: {{ gate.adjustments | join('; ') }}.</span>{% endif %}</td></tr>
+{% endfor %}
+</tbody></table></div>
+
+<div class="unknowns"><h4>What we don't know</h4>
+{% if lead.unknowns %}<ul>{% for line in lead.unknowns %}<li>{{ line }}</li>{% endfor %}</ul>{% elif lead.dimensions %}<p>Every gate and dimension has evidence.</p>{% endif %}
+{% if not lead.dimensions %}<p>The dimensions were not assessed.</p>{% endif %}
+{% if lead.reasons %}<p>Not recommended because: {{ lead.reasons | join('; ') }}.</p>{% endif %}</div>
+
+{% if brief %}
+<h4>Why it fits</h4>
+<ul>{% for item in brief.why_it_fits %}<li>{{ item.text }}{{ c(item.claim_ids) }}</li>{% endfor %}</ul>
+{% if brief.challenge %}
+<h4>The case against</h4>
+<ul>{% for item in brief.challenge.case_against %}<li>{{ item.text }}{{ c(item.claim_ids) }}{% if item.is_gap %} <span class="soft">(a gap, not a finding)</span>{% endif %}</li>{% endfor %}</ul>
+{% if brief.challenge.key_dependency %}<p><strong>Depends most on:</strong> {{ brief.challenge.key_dependency.text }}{{ c(brief.challenge.key_dependency.claim_ids) }}</p>{% endif %}
+{% endif %}
+<h4>Ownership</h4>
+<ul>{% for gate in lead.gates if gate.kind == 'ownership' %}<li>{{ gate.name }}: <span class="{{ gate.result }}">{{ gate.result }}</span>{% if gate.basis %} ({{ gate.basis }}){% endif %}{{ c(gate.claim_ids) }}</li>{% endfor %}<li>{{ lead.willingness_to_sell }}</li></ul>
+<h4>Technology</h4>
+{% if brief.technology_observed %}<ul>{% for item in brief.technology_observed %}<li>{{ item.text }}{{ c(item.claim_ids) }}</li>{% endfor %}</ul>{% else %}<p>Nothing observed.</p>{% endif %}
+{% if brief.technology_opportunity %}<p><strong>Opportunity:</strong> {{ brief.technology_opportunity.text }}{{ c(brief.technology_opportunity.claim_ids) }}</p>{% endif %}
+<h4>Why now</h4>
+{% if brief.why_now %}<ul>{% for item in brief.why_now %}<li>{{ item.when }}: {{ item.text }}{{ c(item.claim_ids) }}</li>{% endfor %}</ul>{% else %}<p>None found.</p>{% endif %}
+<h4>First questions for the founder</h4>
+<ol>{% for item in brief.founder_questions %}<li>{{ item.text }}</li>{% endfor %}</ol>
+{% endif %}
+
+{% if lead.locations %}
+<details><summary>Listed locations ({{ lead.locations | length }})</summary>
+<ul>{% for place in lead.locations %}<li>{{ [place.name, place.address, place.locality, place.postcode] | select | join(', ') }}{% if place.phones %}. {{ place.phones | join(', ') }}{% endif %} <span class="soft">Overture Maps: {{ place.sources | join(', ') }}</span></li>{% endfor %}</ul>
+{% if lead.socials %}<p>Profiles: {% for url in lead.socials if url | web_url %}<a href="{{ url }}" rel="noopener noreferrer">{{ url }}</a> {% endfor %}</p>{% endif %}
+</details>
+{% endif %}
+<details{% if status == 'rejected' %} open{% endif %}><summary>Sources ({{ numbers | length }})</summary>
+<ol>{% for claim in lead.claims if claim.support == 'supported' %}<li id="{{ lead.run_id }}-{{ claim.id }}">{{ claim.statement }}<blockquote>{{ claim.quote }}</blockquote><span class="soft">{{ claim.asserted_by | words | capitalize }}, {{ claim.as_of or 'undated' }}. {% if claim.url | web_url %}<a href="{{ claim.url }}" rel="noopener noreferrer">{{ claim.title or claim.url }}</a>{% endif %}</span></li>{% endfor %}</ol>
+</details>
+<p class="soft">Researched {{ lead.researched_on }} for ${{ '%.2f' | format(lead.cost_usd) }}.</p>
+</article>
+{% endfor %}
+{% endif %}
+{% endfor %}
+
+<h2>How the campaign got here</h2>
+<div class="scroll"><table><thead><tr><th>Status</th><th class="n">Businesses</th><th class="n">Research cost</th></tr></thead><tbody>
+{% for status, count in report.status_counts | dictsort %}<tr><td>{{ status | words | capitalize }}</td><td class="n">{{ count }}</td><td class="n">${{ '%.2f' | format(report.cost_by_status.get(status, 0)) }}</td></tr>{% endfor %}
+</tbody></table></div>
+<p>Total model and search cost: ${{ '%.2f' | format(report.total_cost_usd) }}. "Resolved" means found but not screened yet, and "queued" means waiting for research. This is a bounded search, not a complete list of the market.</p>
+{% if report.screened_out %}<details><summary>Screened out ({{ report.screened_out | length }})</summary><ul>{% for name, reason in report.screened_out %}<li>{{ name }}: {{ reason }}</li>{% endfor %}</ul></details>{% endif %}
+{% if report.failed %}<details><summary>Technical failures ({{ report.failed | length }})</summary><ul>{% for name, reason in report.failed %}<li>{{ name }}: {{ reason }}</li>{% endfor %}</ul></details>{% endif %}
+</main>
+</body>
+</html>

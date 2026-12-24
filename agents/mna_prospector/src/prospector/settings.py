@@ -33,9 +33,14 @@ class ProspectorSettings(Settings):
     operator_contact: str | None = Field(
         default=None, validation_alias="PROSPECTOR_OPERATOR_CONTACT"
     )
+    output_dir: Path = Field(
+        default=Path("agents/mna_prospector/data/reports"),
+        validation_alias="PROSPECTOR_OUTPUT_DIR",
+    )
+    fetch_proxy: str | None = Field(default=None, validation_alias="PROSPECTOR_FETCH_PROXY")
 
-    @field_validator("config_dir", mode="before")
+    @field_validator("config_dir", "fetch_proxy", "operator_contact", mode="before")
     @classmethod
-    def empty_config_dir_is_unset(cls, value: object) -> object:
-        """Treat `PROSPECTOR_CONFIG_DIR=` as unset; `Path("")` would mean the current directory."""
+    def empty_string_is_unset(cls, value: object) -> object:
+        """Treat an empty value as unset; `Path("")` would mean the current directory."""
         return None if value == "" else value

@@ -1,0 +1,6 @@
+version: 1
+name: travis_county
+country: US
+region: TX
+place_names: [Austin, Pflugerville]
+registries: []

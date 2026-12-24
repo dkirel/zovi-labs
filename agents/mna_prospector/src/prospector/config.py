@@ -9,17 +9,14 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
+from prospector.schemas import StrictModel
 from prospector.settings import ProspectorSettings
 
+Effort = Literal["low", "medium", "high", "xhigh", "max"]
+
 DEFAULT_CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
-
-
-class StrictModel(BaseModel):
-    """Base for validated configuration records."""
-
-    model_config = ConfigDict(extra="forbid")
 
 
 class RecommendationPolicy(StrictModel):
@@ -61,6 +58,9 @@ class CampaignConfig(StrictModel):
     geography: str = Field(min_length=1)
     max_recommendations: int = Field(ge=1)
     max_investigations: int = Field(ge=1)
+    max_screened: int = Field(default=300, ge=1)
+    exploration_share: float = Field(default=0.2, ge=0, le=1)
+    sample_seed: int = 7
 
 
 class GateConfig(StrictModel):
@@ -168,35 +168,12 @@ class FocusConfig(StrictModel):
         return self
 
 
-class BoundingBox(StrictModel):
-    west: float = Field(ge=-180, le=180)
-    south: float = Field(ge=-90, le=90)
-    east: float = Field(ge=-180, le=180)
-    north: float = Field(ge=-90, le=90)
-
-    @model_validator(mode="after")
-    def ordered_bounds(self) -> BoundingBox:
-        if self.west >= self.east or self.south >= self.north:
-            raise ValueError("bounding box must have west < east and south < north")
-        return self
-
-
-class BoundarySource(StrictModel):
-    publisher: str = Field(min_length=1)
-    version_or_date: str = Field(min_length=1)
-    url: str = Field(min_length=1)
-    license: str = Field(min_length=1)
-
-
 class GeographyConfig(StrictModel):
     version: int = Field(ge=1)
     name: str = Field(min_length=1)
     country: str = Field(min_length=2, max_length=2)
     region: str = Field(min_length=1)
     place_names: list[str]
-    bbox: BoundingBox
-    boundary_file: str | None = None
-    boundary_source: BoundarySource | None = None
     registries: list[str]
 
 
@@ -207,6 +184,7 @@ class ModelPrice(StrictModel):
     output_usd_per_million: float | None = Field(default=None, ge=0)
     cache_read_usd_per_million: float | None = Field(default=None, ge=0)
     cache_write_usd_per_million: float | None = Field(default=None, ge=0)
+    max_prompt_tokens: int | None = Field(default=None, ge=1)
 
 
 class SearchToolPrice(StrictModel):
@@ -220,8 +198,51 @@ class ModelConfig(StrictModel):
     version: int = Field(ge=1)
     pricing_review_days: int = Field(ge=1)
     roles: dict[str, str] = Field(min_length=1)
+    efforts: dict[str, Effort] = Field(default_factory=dict)
+    max_output_tokens: dict[str, int] = Field(default_factory=dict)
     prices: dict[str, ModelPrice]
     search_tool: SearchToolPrice
+
+
+class FetchConfig(StrictModel):
+    blocked_domains: list[str]
+    requests_per_second_per_domain: float = Field(gt=0, le=1)
+    timeout_seconds: float = Field(gt=0)
+    max_bytes: int = Field(ge=1)
+    cache_days: int = Field(ge=0)
+
+
+class OvertureConfig(StrictModel):
+    release: str = Field(min_length=1)
+    path: str = Field(min_length=1)
+    min_confidence: float = Field(ge=0, le=1)
+    excluded_operating_status: list[str]
+
+
+class MatchingConfig(StrictModel):
+    merge_threshold: float = Field(ge=0, le=100)
+    review_threshold: float = Field(ge=0, le=100)
+    max_model_calls: int = Field(ge=0)
+
+
+class ChainsConfig(StrictModel):
+    margin_degrees: float = Field(ge=0)
+    min_locations: int = Field(ge=2)
+    min_name_share: float = Field(gt=0, le=1)
+
+
+class TechnologiesConfig(StrictModel):
+    url: str = Field(min_length=1)
+    categories: list[str] = Field(min_length=1)
+
+
+class SourcesConfig(StrictModel):
+    version: int = Field(ge=1)
+    fetch: FetchConfig
+    overture: OvertureConfig
+    matching: MatchingConfig
+    chains: ChainsConfig
+    technologies: TechnologiesConfig
 
 
 class ResolvedConfig(StrictModel):
@@ -230,6 +251,8 @@ class ResolvedConfig(StrictModel):
     geography: GeographyConfig
     policy: PolicyConfig
     models: ModelConfig
+    sources: SourcesConfig
+    config_dir: Path
     config_hash: str
 
 
@@ -268,6 +291,7 @@ def load_config(campaign_name: str, config_dir: Path | None = None) -> ResolvedC
     )
     policy_data = PolicyConfig.model_validate(_read_yaml(root / "policy.yaml"))
     models_data = ModelConfig.model_validate(_read_yaml(root / "models.yaml"))
+    sources_data = SourcesConfig.model_validate(_read_yaml(root / "sources.yaml"))
     _validate_policy_tightening(focus_data, policy_data)
     policy_data = _apply_policy_overrides(focus_data, policy_data)
 
@@ -277,6 +301,7 @@ def load_config(campaign_name: str, config_dir: Path | None = None) -> ResolvedC
         "geography": geography_data.model_dump(mode="json"),
         "policy": policy_data.model_dump(mode="json"),
         "models": models_data.model_dump(mode="json"),
+        "sources": sources_data.model_dump(mode="json"),
     }
     digest = hashlib.sha256(
         json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -287,6 +312,8 @@ def load_config(campaign_name: str, config_dir: Path | None = None) -> ResolvedC
         geography=geography_data,
         policy=policy_data,
         models=models_data,
+        sources=sources_data,
+        config_dir=root,
         config_hash=digest,
     )
 

@@ -1,39 +1,231 @@
-"""Offline tests for the structured model-client boundary."""
+"""The model gateway: validation, cost limits, reuse and the provider's errors."""
 
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import httpx2
 import pytest
+from prospector_world import FIXTURE_CONFIG, make_sessions
 from pydantic import BaseModel
+from sqlalchemy import select
 
-from prospector.llm import FakeModelClient, ModelRequest
-
-
-class SampleResponse(BaseModel):
-    answer: str
-
-
-def test_fake_client_validates_and_records_structured_response() -> None:
-    client = FakeModelClient({"key": SampleResponse(answer="supported")})
-    request = ModelRequest(
-        role="grade",
-        model="fake-model",
-        prompt_version="grade-v1",
-        input_data={"evidence": "synthetic"},
-        request_key="key",
-    )
-
-    result = client.complete(request, SampleResponse)
-
-    assert result.answer == "supported"
-    assert client.requests == [request]
+import prospector.llm.provider as provider_module
+from prospector.config import ModelConfig, load_config
+from prospector.db.models import ModelCall
+from prospector.db.session import SessionFactory
+from prospector.llm.costs import CostMeter, check_pricing
+from prospector.llm.errors import (
+    BudgetExceededError,
+    IndeterminateCallError,
+    InvalidAnswerError,
+    ModelCallError,
+    PricingError,
+    ProviderAmbiguousError,
+    ProviderRejectedError,
+    ProviderSetupError,
+)
+from prospector.llm.gateway import CallContext, ModelGateway
+from prospector.llm.provider import AnthropicProvider, ProviderReply, ProviderRequest, Usage
 
 
-def test_fake_client_fails_for_unconfigured_request() -> None:
-    client = FakeModelClient()
-    request = ModelRequest(
-        role="verify",
-        model="fake-model",
-        prompt_version="verify-v1",
-        input_data={},
-        request_key="missing",
-    )
-    with pytest.raises(LookupError, match="no fake response"):
-        client.complete(request, SampleResponse)
+class Answer(BaseModel):
+    value: int
+
+
+class Provider:
+    """Plays back a list of replies and errors."""
+
+    def __init__(self, *steps: str | Exception) -> None:
+        self.steps = list(steps)
+        self.requests: list[ProviderRequest] = []
+
+    def send(self, request: ProviderRequest) -> ProviderReply:
+        self.requests.append(request)
+        step = self.steps.pop(0)
+        if isinstance(step, Exception):
+            raise step
+        usage = Usage(input_tokens=1_000_000, output_tokens=1_000_000)
+        return ProviderReply([{"type": "text", "text": step}], "end_turn", usage)
+
+
+@pytest.fixture
+def models() -> ModelConfig:
+    return load_config("diners", FIXTURE_CONFIG).models
+
+
+@pytest.fixture
+def sessions(tmp_path: Path) -> SessionFactory:
+    return make_sessions(tmp_path / "app.db")
+
+
+def ask(gateway: ModelGateway, content: str = "question") -> Answer:
+    return gateway.structured("grade", content, Answer, CallContext())
+
+
+def test_calls_are_logged_with_cost_and_reused(
+    models: ModelConfig, sessions: SessionFactory
+) -> None:
+    provider = Provider('{"value": 1}')
+    gateway = ModelGateway(provider, sessions, models, CostMeter("command", 100))
+    assert ask(gateway).value == ask(gateway).value == 1
+    assert len(provider.requests) == 1
+
+    price = models.prices[models.roles["grade"]]
+    expected = (price.input_usd_per_million or 0) + (price.output_usd_per_million or 0)
+    assert gateway.meter.spent_usd == pytest.approx(expected)
+    with sessions() as session:
+        row = session.scalars(select(ModelCall)).one()
+    assert (row.status, row.role) == ("completed", "grade")
+    assert row.cost_usd == pytest.approx(expected)
+
+
+def test_invalid_answers_get_one_corrected_retry(
+    models: ModelConfig, sessions: SessionFactory
+) -> None:
+    provider = Provider("not json", '{"value": 2}')
+    gateway = ModelGateway(provider, sessions, models, CostMeter("command", 100))
+    assert ask(gateway).value == 2
+    assert "rejected" in provider.requests[1].messages[0]["content"]
+
+    gateway = ModelGateway(Provider("no", "no"), sessions, models, CostMeter("command", 100))
+    with pytest.raises(ModelCallError, match="no valid response"):
+        ask(gateway, "another")
+
+
+def test_two_invalid_answers_do_not_block_a_later_retry(
+    models: ModelConfig, sessions: SessionFactory
+) -> None:
+    provider = Provider("no", "no", '{"value": 4}')
+    gateway = ModelGateway(provider, sessions, models, CostMeter("command", 100))
+    with pytest.raises(InvalidAnswerError):
+        ask(gateway)
+    assert ask(gateway).value == 4
+    assert len(provider.requests) == 3
+    # What the discarded answers cost still counts.
+    with sessions() as session:
+        stored = sum(session.scalars(select(ModelCall.cost_usd)))
+    assert stored == pytest.approx(gateway.meter.spent_usd)
+
+
+def test_a_released_call_that_is_cut_off_waits_for_the_operator(
+    models: ModelConfig, sessions: SessionFactory
+) -> None:
+    provider = Provider("no", "no", ProviderAmbiguousError("lost"))
+    gateway = ModelGateway(provider, sessions, models, CostMeter("command", 100))
+    with pytest.raises(InvalidAnswerError):
+        ask(gateway)
+    for _ in range(2):
+        with pytest.raises(IndeterminateCallError):
+            ask(gateway)
+    assert len(provider.requests) == 3
+
+
+def test_a_call_that_could_break_the_limit_is_not_sent(
+    models: ModelConfig, sessions: SessionFactory
+) -> None:
+    provider = Provider()
+    gateway = ModelGateway(provider, sessions, models, CostMeter("command", 0.0001))
+    with pytest.raises(BudgetExceededError):
+        ask(gateway)
+    assert provider.requests == []
+
+
+def test_possibly_billed_calls_wait_for_the_operator(
+    models: ModelConfig, sessions: SessionFactory
+) -> None:
+    provider = Provider(ProviderAmbiguousError("lost"))
+    gateway = ModelGateway(provider, sessions, models, CostMeter("command", 100))
+    for _ in range(2):
+        with pytest.raises(IndeterminateCallError):
+            ask(gateway)
+    assert len(provider.requests) == 1
+    # The cost is unknown, so the limit counts the most it could have been.
+    assert gateway.meter.spent_usd > 0
+
+
+@pytest.mark.parametrize("error", [ProviderRejectedError("busy"), ProviderSetupError("key")])
+def test_calls_that_never_ran_can_be_sent_again(
+    error: Exception, models: ModelConfig, sessions: SessionFactory
+) -> None:
+    provider = Provider(error, '{"value": 3}')
+    gateway = ModelGateway(provider, sessions, models, CostMeter("command", 100))
+    with pytest.raises(type(error)):
+        ask(gateway)
+    assert gateway.meter.spent_usd == 0
+    assert ask(gateway).value == 3
+
+
+def test_old_or_missing_prices_stop_paid_work(models: ModelConfig) -> None:
+    check_pricing(models, 30, date(2026, 11, 15))
+    with pytest.raises(PricingError, match="older"):
+        check_pricing(models, 30, date(2027, 6, 1))
+    models.prices.pop(models.roles["grade"])
+    with pytest.raises(PricingError, match="not set"):
+        check_pricing(models, 30, date(2026, 11, 15))
+
+
+def anthropic_provider(
+    handler: Callable[[httpx2.Request], httpx2.Response], monkeypatch: pytest.MonkeyPatch
+) -> AnthropicProvider:
+    monkeypatch.setattr(provider_module.time, "sleep", lambda seconds: None)
+    provider = AnthropicProvider("test-key", max_attempts=2)
+    client = httpx2.Client(transport=httpx2.MockTransport(handler))
+    provider._client = provider._client.with_options(http_client=client)
+    return provider
+
+
+REQUEST = ProviderRequest("grade", "some-model", "v1", "system", [{"role": "user", "content": "x"}], 10)  # noqa: E501 # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("status", "error", "sent"),
+    [
+        (401, ProviderSetupError, 1),
+        (404, ProviderSetupError, 1),
+        (400, ProviderRejectedError, 1),
+        (429, ProviderRejectedError, 2),
+        (529, ProviderRejectedError, 2),
+    ],
+)
+def test_api_errors_are_sorted_by_what_to_do_next(
+    status: int, error: type[Exception], sent: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        calls.append(request)
+        return httpx2.Response(status, json={"type": "error", "error": {"message": "no"}})
+
+    with pytest.raises(error):
+        anthropic_provider(handler, monkeypatch).send(REQUEST)
+    assert len(calls) == sent
+
+
+def test_a_timeout_is_never_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[httpx2.Request] = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        calls.append(request)
+        raise httpx2.ReadTimeout("slow", request=request)
+
+    with pytest.raises(ProviderAmbiguousError):
+        anthropic_provider(handler, monkeypatch).send(REQUEST)
+    assert len(calls) == 1
+
+
+def test_a_reply_is_converted_with_its_usage(monkeypatch: pytest.MonkeyPatch) -> None:
+    body: dict[str, Any] = {
+        "id": "m", "type": "message", "role": "assistant", "model": "some-model",
+        "content": [{"type": "text", "text": "hi"}], "stop_reason": "end_turn",
+        "stop_sequence": None,
+        "usage": {"input_tokens": 5, "output_tokens": 6, "cache_read_input_tokens": 7,
+                  "server_tool_use": {"web_search_requests": 1, "web_fetch_requests": 0}},
+    }  # fmt: skip
+    provider = anthropic_provider(lambda request: httpx2.Response(200, json=body), monkeypatch)
+    reply = provider.send(REQUEST)
+    assert reply.text() == "hi"
+    assert reply.usage == Usage(5, 6, 7, 0, 1)
