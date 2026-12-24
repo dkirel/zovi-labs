@@ -11,14 +11,13 @@ from sqlalchemy.orm import Session
 
 from prospector.config import FocusConfig
 from prospector.db.models import (
-    Candidate,
     Claim,
     ClaimConflict,
     DimensionGrade,
     GateResult,
-    Run,
     Scorecard,
 )
+from prospector.db.queries import brand_of_run
 from prospector.evidence.conflicts import Conflict
 from prospector.evidence.pack import short_id
 from prospector.evidence.types import claim_identity
@@ -71,8 +70,7 @@ def store_verdict(session: Session, claim_id: uuid.UUID, verdict: VerifyResponse
 
 def store_conflicts(session: Session, run_id: uuid.UUID, conflicts: Sequence[Conflict]) -> None:
     session.execute(delete(ClaimConflict).where(ClaimConflict.run_id == run_id))
-    run = session.get_one(Run, run_id)
-    brand_id = session.get_one(Candidate, run.candidate_id).brand_id
+    brand_id = brand_of_run(session, run_id).id
     ids = {
         short_id(claim_id): claim_id
         for claim_id in session.scalars(select(Claim.id).where(Claim.brand_id == brand_id))

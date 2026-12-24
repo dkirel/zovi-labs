@@ -8,7 +8,6 @@ from pathlib import Path
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool, text
-from sqlalchemy.engine import make_url
 
 from workflows_shared.settings import get_settings
 
@@ -22,6 +21,7 @@ if str(src_path) not in sys.path:
     sys.path.insert(0, str(src_path))
 
 from prospector.db.models import Base  # noqa: E402  (needs the path set above)
+from prospector.db.session import driver_url  # noqa: E402
 
 target_metadata = Base.metadata
 
@@ -43,10 +43,7 @@ def _database_url() -> str:
     url = config.get_main_option("sqlalchemy.url") or get_settings().database_url
     if not url:
         raise RuntimeError("DATABASE_URL is required to run Prospector migrations")
-    parsed = make_url(url)
-    if parsed.drivername == "postgresql":
-        parsed = parsed.set(drivername="postgresql+psycopg")
-    return parsed.render_as_string(hide_password=False)
+    return driver_url(url)
 
 
 def run_migrations_offline() -> None:

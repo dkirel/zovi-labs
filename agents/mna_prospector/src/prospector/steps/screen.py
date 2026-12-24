@@ -13,15 +13,15 @@ from typing import Literal
 from sqlalchemy import select
 from sqlalchemy.orm import joinedload
 
-from prospector.db.models import Brand, BrandPlace, Candidate, Place
+from prospector.db.models import BrandPlace, Candidate, Place
+from prospector.db.queries import save_campaign
 from prospector.evidence.quotes import quote_problem
 from prospector.llm.errors import BudgetExceededError, ModelCallError
 from prospector.llm.gateway import CallContext
 from prospector.prompting import sections, untrusted
-from prospector.runner import get_campaign
 from prospector.schemas import StrictModel
 from prospector.services import Services
-from prospector.sources.fetch import FetchBlockedError, FetchFailedError
+from prospector.sources.fetch import FetchError
 from prospector.status import transition
 from workflows_shared.logging import get_logger
 
@@ -132,7 +132,7 @@ def _drop_chains(services: Services, report: ScreenReport) -> tuple[list[ScreenI
     reference = services.reference
     items: list[ScreenItem] = []
     with services.sessions.begin() as session:
-        campaign_id = get_campaign(session, services.config).id
+        campaign_id = save_campaign(session, services.config).id
         candidates = session.scalars(
             select(Candidate)
             .where(Candidate.campaign_id == campaign_id)
@@ -178,12 +178,12 @@ def _count(report: ScreenReport, candidate: Candidate, outcome: str) -> None:
 def _screen_one(services: Services, candidate_id: uuid.UUID) -> Verdict:
     """Screen on the home page. Every doubt or failure keeps the brand."""
     with services.sessions() as session:
-        brand = session.get_one(Brand, session.get_one(Candidate, candidate_id).brand_id)
+        brand = session.get_one(Candidate, candidate_id).brand
     if not brand.website:
         return Verdict("queued", "kept: no website to screen", "low")
     try:
         document = services.documents.get(brand.website)
-    except (FetchBlockedError, FetchFailedError) as error:
+    except FetchError as error:
         return Verdict("queued", f"kept: home page not read ({error})", "low", page_read=False)
     focus = services.config.focus
     gates = {key: gate.question for key, gate in focus.gates.items() if gate.must_pass}
@@ -193,7 +193,7 @@ def _screen_one(services: Services, candidate_id: uuid.UUID) -> Verdict:
             "screen",
             sections(
                 {
-                    "Target": focus.model_dump(include={"thesis", "include", "exclude"}),
+                    "Target": focus.target(),
                     "Gates": gates,
                     "Home page": untrusted(page, business=brand.name, url=document.final_url),
                 }

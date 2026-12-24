@@ -2,21 +2,33 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 from datetime import date
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal, TypeVar
 
 import yaml
 from pydantic import Field, model_validator
 
 from prospector.schemas import StrictModel
 from prospector.settings import ProspectorSettings
+from prospector.state import Stage
+from prospector.utils.text import sha256_hex
 
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
+Strength = Literal["strong", "moderate", "weak"]
+NonEmptyStr = Annotated[str, Field(min_length=1)]
 
 DEFAULT_CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
+
+
+class ConfigFile(StrictModel):
+    """One YAML file."""
+
+    version: int = Field(ge=1)
+
+
+ConfigFileT = TypeVar("ConfigFileT", bound=ConfigFile)
 
 
 class RecommendationPolicy(StrictModel):
@@ -43,19 +55,20 @@ class Budgets(StrictModel):
     candidate_total_usd: float = Field(gt=0)
     max_calls_without_new_claim: int = Field(ge=1)
 
+    def of_stage(self, stage: Stage) -> Budget:
+        return getattr(self, stage)
 
-class PolicyConfig(StrictModel):
-    version: int = Field(ge=1)
+
+class PolicyConfig(ConfigFile):
     recommendation: RecommendationPolicy
     evidence: EvidencePolicy
     budgets: Budgets
 
 
-class CampaignConfig(StrictModel):
-    version: int = Field(ge=1)
-    name: str = Field(min_length=1)
-    focus: str = Field(min_length=1)
-    geography: str = Field(min_length=1)
+class CampaignConfig(ConfigFile):
+    name: NonEmptyStr
+    focus: NonEmptyStr
+    geography: NonEmptyStr
     max_recommendations: int = Field(ge=1)
     max_investigations: int = Field(ge=1)
     max_screened: int = Field(default=300, ge=1)
@@ -64,8 +77,8 @@ class CampaignConfig(StrictModel):
 
 
 class GateConfig(StrictModel):
-    kind: str = Field(min_length=1)
-    question: str = Field(min_length=1)
+    kind: NonEmptyStr
+    question: NonEmptyStr
     must_pass: bool = False
     ownership_scope: str | None = None
 
@@ -82,8 +95,8 @@ class DimensionConfig(StrictModel):
     weight: float = Field(gt=0)
     required: bool = False
     independent_from_grade: int | None = Field(default=None, ge=0, le=4)
-    min_strength: Literal["strong", "moderate", "weak"] | None = None
-    question: str = Field(min_length=1)
+    min_strength: Strength | None = None
+    question: NonEmptyStr
     anchors: dict[int, str]
 
     @model_validator(mode="after")
@@ -102,9 +115,9 @@ class DimensionConfig(StrictModel):
 
 
 class QuestionConfig(StrictModel):
-    id: str = Field(min_length=1)
+    id: NonEmptyStr
     serves: list[str] = Field(min_length=1)
-    ask: str = Field(min_length=1)
+    ask: NonEmptyStr
 
 
 class RecommendationOverrides(StrictModel):
@@ -123,10 +136,9 @@ class DiscoveryConfig(StrictModel):
     max_searches: int = Field(ge=1)
 
 
-class FocusConfig(StrictModel):
-    version: int = Field(ge=1)
-    name: str = Field(min_length=1)
-    thesis: str = Field(min_length=1)
+class FocusConfig(ConfigFile):
+    name: NonEmptyStr
+    thesis: NonEmptyStr
     include: list[str]
     exclude: list[str]
     discovery: DiscoveryConfig
@@ -167,12 +179,15 @@ class FocusConfig(StrictModel):
             )
         return self
 
+    def target(self) -> dict[str, Any]:
+        """What to look for, as models are told it."""
+        return self.model_dump(include={"thesis", "include", "exclude"})
 
-class GeographyConfig(StrictModel):
-    version: int = Field(ge=1)
-    name: str = Field(min_length=1)
+
+class GeographyConfig(ConfigFile):
+    name: NonEmptyStr
     country: str = Field(min_length=2, max_length=2)
-    region: str = Field(min_length=1)
+    region: NonEmptyStr
     place_names: list[str]
     registries: list[str]
 
@@ -191,11 +206,10 @@ class SearchToolPrice(StrictModel):
     version: str | None = None
     price_usd_per_request: float | None = Field(default=None, ge=0)
     as_of: date | None = None
-    source_url: str = Field(min_length=1)
+    source_url: NonEmptyStr
 
 
-class ModelConfig(StrictModel):
-    version: int = Field(ge=1)
+class ModelConfig(ConfigFile):
     pricing_review_days: int = Field(ge=1)
     roles: dict[str, str] = Field(min_length=1)
     efforts: dict[str, Effort] = Field(default_factory=dict)
@@ -213,8 +227,8 @@ class FetchConfig(StrictModel):
 
 
 class OvertureConfig(StrictModel):
-    release: str = Field(min_length=1)
-    path: str = Field(min_length=1)
+    release: NonEmptyStr
+    path: NonEmptyStr
     min_confidence: float = Field(ge=0, le=1)
     excluded_operating_status: list[str]
 
@@ -232,12 +246,11 @@ class ChainsConfig(StrictModel):
 
 
 class TechnologiesConfig(StrictModel):
-    url: str = Field(min_length=1)
+    url: NonEmptyStr
     categories: list[str] = Field(min_length=1)
 
 
-class SourcesConfig(StrictModel):
-    version: int = Field(ge=1)
+class SourcesConfig(ConfigFile):
     fetch: FetchConfig
     overture: OvertureConfig
     matching: MatchingConfig
@@ -275,73 +288,37 @@ def load_config(campaign_name: str, config_dir: Path | None = None) -> ResolvedC
     The returned policy is the effective one, with any focus overrides applied.
     """
     root = config_dir or ProspectorSettings().config_dir or DEFAULT_CONFIG_DIR
-    campaign_data = CampaignConfig.model_validate(
-        _read_yaml(root / "campaigns" / f"{campaign_name}.yaml")
-    )
-    if campaign_data.name != campaign_name:
+
+    def load(model: type[ConfigFileT], path: str) -> ConfigFileT:
+        return model.model_validate(_read_yaml(root / f"{path}.yaml"))
+
+    campaign = load(CampaignConfig, f"campaigns/{campaign_name}")
+    if campaign.name != campaign_name:
         raise ValueError(
-            f"campaign file name {campaign_name!r} does not match configured name "
-            f"{campaign_data.name!r}"
+            f"campaign file name {campaign_name!r} does not match configured name {campaign.name!r}"
         )
-    focus_data = FocusConfig.model_validate(
-        _read_yaml(root / "focuses" / f"{campaign_data.focus}.yaml")
-    )
-    geography_data = GeographyConfig.model_validate(
-        _read_yaml(root / "geographies" / f"{campaign_data.geography}.yaml")
-    )
-    policy_data = PolicyConfig.model_validate(_read_yaml(root / "policy.yaml"))
-    models_data = ModelConfig.model_validate(_read_yaml(root / "models.yaml"))
-    sources_data = SourcesConfig.model_validate(_read_yaml(root / "sources.yaml"))
-    _validate_policy_tightening(focus_data, policy_data)
-    policy_data = _apply_policy_overrides(focus_data, policy_data)
-
-    canonical = {
-        "campaign": campaign_data.model_dump(mode="json"),
-        "focus": focus_data.model_dump(mode="json"),
-        "geography": geography_data.model_dump(mode="json"),
-        "policy": policy_data.model_dump(mode="json"),
-        "models": models_data.model_dump(mode="json"),
-        "sources": sources_data.model_dump(mode="json"),
+    focus = load(FocusConfig, f"focuses/{campaign.focus}")
+    files: dict[str, Any] = {
+        "campaign": campaign,
+        "focus": focus,
+        "geography": load(GeographyConfig, f"geographies/{campaign.geography}"),
+        "policy": _effective_policy(focus, load(PolicyConfig, "policy")),
+        "models": load(ModelConfig, "models"),
+        "sources": load(SourcesConfig, "sources"),
     }
-    digest = hashlib.sha256(
-        json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
-    return ResolvedConfig(
-        campaign=campaign_data,
-        focus=focus_data,
-        geography=geography_data,
-        policy=policy_data,
-        models=models_data,
-        sources=sources_data,
-        config_dir=root,
-        config_hash=digest,
-    )
+    canonical = {name: file.model_dump(mode="json") for name, file in files.items()}
+    digest = sha256_hex(json.dumps(canonical, sort_keys=True, separators=(",", ":")))
+    return ResolvedConfig(**files, config_dir=root, config_hash=digest)
 
 
-def _apply_policy_overrides(focus: FocusConfig, policy: PolicyConfig) -> PolicyConfig:
-    """Return the policy with the focus's already validated overrides merged in."""
+def _effective_policy(focus: FocusConfig, policy: PolicyConfig) -> PolicyConfig:
+    """Merge the focus's overrides into the policy. They may raise a floor, never lower it."""
     overrides = focus.policy_overrides
     if overrides is None or overrides.recommendation is None:
         return policy
-    recommendation = policy.recommendation.model_copy(
-        update=overrides.recommendation.model_dump(exclude_none=True)
-    )
+    changes = overrides.recommendation.model_dump(exclude_none=True)
+    for name, value in changes.items():
+        if value < getattr(policy.recommendation, name):
+            raise ValueError(f"focus policy override cannot lower recommendation.{name}")
+    recommendation = policy.recommendation.model_copy(update=changes)
     return policy.model_copy(update={"recommendation": recommendation})
-
-
-def _validate_policy_tightening(focus: FocusConfig, policy: PolicyConfig) -> None:
-    """Reject focus-level overrides that would weaken global policy floors."""
-    overrides = focus.policy_overrides
-    if overrides is None or overrides.recommendation is None:
-        return
-    recommendation = overrides.recommendation
-    if (
-        recommendation.min_coverage is not None
-        and recommendation.min_coverage < policy.recommendation.min_coverage
-    ):
-        raise ValueError("focus policy override cannot lower recommendation.min_coverage")
-    if (
-        recommendation.min_fit_floor is not None
-        and recommendation.min_fit_floor < policy.recommendation.min_fit_floor
-    ):
-        raise ValueError("focus policy override cannot lower recommendation.min_fit_floor")

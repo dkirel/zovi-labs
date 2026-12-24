@@ -28,3 +28,9 @@ def make_engine(url: str) -> Engine:
 
 def make_session_factory(engine: Engine) -> SessionFactory:
     return sessionmaker(engine, expire_on_commit=False)
+
+
+def open_sessions(database_url: str | None) -> SessionFactory:
+    if not database_url:
+        raise ValueError("DATABASE_URL is not set; copy .env.example to .env and set it")
+    return make_session_factory(make_engine(database_url))

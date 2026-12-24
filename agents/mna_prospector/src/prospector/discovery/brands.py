@@ -20,8 +20,8 @@ from prospector.discovery.linking import (
 from prospector.discovery.report import DiscoveryReport
 from prospector.resolve.match import Link, Record, drop_shared_domains, make_record
 from prospector.services import Services
-from prospector.sources.urls import normalize_url
 from prospector.status import transition
+from prospector.utils.urls import normalize_url
 
 
 class _Item(BaseModel):

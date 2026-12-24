@@ -33,14 +33,8 @@ def find_conflicts(claims: Sequence[ClaimView]) -> list[Conflict]:
             "institutional_or_parent",
             "independent_owner",
         }:
-            conflicts.append(
-                Conflict(
-                    claim_a=left.id,
-                    claim_b=right.id,
-                    resolution="unresolved",
-                    reason="sources disagree about who owns or funds the business",
-                )
-            )
+            reason = "sources disagree about who owns or funds the business"
+            conflicts.append(_conflict(left, right, "unresolved", reason))
         elif (
             left.fact_key
             and left.fact_key == right.fact_key
@@ -56,23 +50,29 @@ def _settle_fact(left: ClaimView, right: ClaimView) -> Conflict:
     difference = f"{left.fact_key}: {left.fact_value!r} against {right.fact_value!r}"
     if left.as_of and right.as_of and abs((left.as_of - right.as_of).days) >= MIN_GAP_DAYS:
         later = max(left, right, key=lambda claim: claim.as_of or date.min)
-        return Conflict(
-            claim_a=left.id,
-            claim_b=right.id,
-            resolution="later_state",
-            winner=later.id,
-            reason=f"{difference}; the later one is current",
-        )
+        reason = f"{difference}; the later one is current"
+        return _conflict(left, right, "later_state", reason, later)
     official = [claim for claim in (left, right) if claim.source_class == "government"]
     if len(official) == 1:
-        return Conflict(
-            claim_a=left.id,
-            claim_b=right.id,
-            resolution="government_record",
-            winner=official[0].id,
-            reason=f"{difference}; the government record is preferred",
-        )
-    return Conflict(claim_a=left.id, claim_b=right.id, resolution="unresolved", reason=difference)
+        reason = f"{difference}; the government record is preferred"
+        return _conflict(left, right, "government_record", reason, official[0])
+    return _conflict(left, right, "unresolved", difference)
+
+
+def _conflict(
+    left: ClaimView,
+    right: ClaimView,
+    resolution: Resolution,
+    reason: str,
+    winner: ClaimView | None = None,
+) -> Conflict:
+    return Conflict(
+        claim_a=left.id,
+        claim_b=right.id,
+        resolution=resolution,
+        winner=winner.id if winner else None,
+        reason=reason,
+    )
 
 
 def excluded_by_conflicts(conflicts: Sequence[Conflict]) -> tuple[set[str], set[str]]:

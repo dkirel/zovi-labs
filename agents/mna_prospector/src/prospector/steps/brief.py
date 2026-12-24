@@ -1,13 +1,19 @@
-"""The brief's format, its checks, and the parts that code writes."""
+"""The brief's task and format, its checks, and the parts that code writes."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from datetime import date
+from typing import Any
 
 from prospector.config import FocusConfig
+from prospector.evidence.pack import EvidencePack
+from prospector.evidence.render import render_claims
+from prospector.prompting import sections, untrusted
 from prospector.schemas import StrictModel
 from prospector.steps.challenge import require_known
 from prospector.steps.grade import DimensionOutcome, GateOutcome
+from prospector.utils.text import label
 
 MAX_REASONS = 3
 FOUNDER_QUESTIONS = 3
@@ -39,6 +45,30 @@ class BriefResponse(StrictModel):
     technology_opportunity: CitedText | None
     why_now: list[Trigger]
     founder_questions: list[FounderQuestion]
+
+
+def brief_task(
+    profile: Mapping[str, Any],
+    focus: FocusConfig,
+    outcome: str,
+    gates: Mapping[str, str],
+    challenge: Mapping[str, Any],
+    pack: EvidencePack,
+    today: date,
+) -> str:
+    return sections(
+        {
+            "Business": untrusted(sections({"Profile": profile})),
+            "Target": focus.target(),
+            "Outcome": outcome,
+            "Gates": gates,
+            "Dimensions": {key: item.question for key, item in focus.dimensions.items()},
+            "Case against": untrusted(sections({"Challenge": challenge})),
+            "Triggers to look for": focus.triggers,
+            "Checked claims": render_claims(pack),
+            "Today": str(today),
+        }
+    )
 
 
 def unknown_ownership_gates(focus: FocusConfig, gates: Mapping[str, str]) -> set[str]:
@@ -103,8 +133,3 @@ def what_we_do_not_know(
         elif outcome.strength == "weak":
             lines.append(f"{name}: graded on the company's own statements only")
     return lines + [f"Sources disagree on {conflict}" for conflict in conflicts]
-
-
-def label(identifier: str) -> str:
-    """`some_gate_id` -> `Some gate id`."""
-    return identifier.replace("_", " ").capitalize()

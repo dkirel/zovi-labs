@@ -8,10 +8,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from prospector.config import FocusConfig, RecommendationPolicy
+from prospector.config import FocusConfig, RecommendationPolicy, Strength
+from prospector.evidence.types import GateStatus
 
-Strength = Literal["strong", "moderate", "weak"]
-GateStatus = Literal["pass", "fail", "unknown"]
 CandidateOutcome = Literal[
     "recommended",
     "rejected",

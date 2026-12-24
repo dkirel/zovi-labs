@@ -3,22 +3,26 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel
 
-from prospector.config import DimensionConfig, FocusConfig, GateConfig
-from prospector.evidence.ownership import COMPANY_ONLY, Result, ownership_result
-from prospector.evidence.types import ClaimView
+from prospector.config import DimensionConfig, FocusConfig, GateConfig, Strength
+from prospector.evidence.ownership import basis_of, ownership_result
+from prospector.evidence.pack import EvidencePack
+from prospector.evidence.render import render_claims, render_conflicts
+from prospector.evidence.types import ClaimView, GateStatus
+from prospector.prompting import sections, untrusted
 from prospector.schemas import StrictModel
-from prospector.steps.score import DimensionAssessment, Strength
+from prospector.steps.score import DimensionAssessment
 
 UNDATED_GRADE_CAP = 2
 
 
 class GateJudgement(StrictModel):
     id: str
-    result: Literal["pass", "fail", "unknown"]
+    result: GateStatus
     claim_ids: list[str]
     rationale: str
 
@@ -37,7 +41,7 @@ class GradeResponse(StrictModel):
 
 class GateOutcome(BaseModel):
     gate: str
-    result: Result
+    result: GateStatus
     basis: str | None
     claim_ids: list[str]
     adjustments: list[str]
@@ -54,6 +58,34 @@ class DimensionOutcome(BaseModel):
 
     def assessment(self) -> DimensionAssessment:
         return DimensionAssessment(grade=self.grade, strength=self.strength)
+
+
+def grade_task(
+    name: str,
+    focus: FocusConfig,
+    dimensions: Mapping[str, DimensionConfig],
+    pack: EvidencePack,
+    today: date,
+) -> str:
+    rubric = {
+        "gates": {
+            key: gate.model_dump(include={"kind", "question"}) for key, gate in focus.gates.items()
+        },
+        "dimensions": {
+            key: {"question": item.question, "anchors": item.anchors}
+            for key, item in dimensions.items()
+        },
+    }
+    return sections(
+        {
+            "Business": untrusted(name),
+            "Target": focus.target(),
+            "Rubric": rubric,
+            "Checked claims": render_claims(pack),
+            "Conflicts": render_conflicts(pack),
+            "Today": str(today),
+        }
+    )
 
 
 def completeness_check(
@@ -80,7 +112,7 @@ def enforce_gate(
 ) -> GateOutcome:
     """Keep a pass or fail only when a current, supported claim backs it."""
     cited, notes = _cited(judgement.claim_ids, claims)
-    result: Result = judgement.result
+    result: GateStatus = judgement.result
     basis: str | None = None
     if gate.kind == "ownership":
         result, basis, cited, extra = ownership_result(result, cited, list(claims.values()))
@@ -88,8 +120,7 @@ def enforce_gate(
     elif result != "unknown":
         cited = [claim for claim in cited if claim.usable and claim.dated]
         if cited:
-            independent = any(claim.independent for claim in cited)
-            basis = "independent source" if independent else COMPANY_ONLY
+            basis = basis_of(cited)
         else:
             notes.append(f"no current supported claim for '{result}'")
             result = "unknown"

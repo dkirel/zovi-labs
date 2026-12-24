@@ -25,9 +25,10 @@ ClaimType = Literal[
 ]
 SourceClass = Literal["self_reported", "government", "independent", "direct_observation"]
 TemporalKind = Literal["event", "state"]
-Support = Literal["unchecked", "supported", "partial", "unsupported", "contradicted"]
 # What an ownership claim says about who owns or funds the business.
 OwnershipSignal = Literal["none", "institutional_or_parent", "independent_owner"]
+
+GateStatus = Literal["pass", "fail", "unknown"]
 
 INDEPENDENT_CLASSES = frozenset({"independent", "government", "direct_observation"})
 

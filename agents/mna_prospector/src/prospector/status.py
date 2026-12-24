@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-from prospector.db.models import Candidate
+from typing import get_args
 
-OUTCOMES = frozenset({"rejected", "below_bar", "needs_evidence", "not_recommended", "recommended"})
+from prospector.db.models import Candidate
+from prospector.steps.score import CandidateOutcome
+
+OUTCOMES: frozenset[str] = frozenset(get_args(CandidateOutcome))
 
 TRANSITIONS: dict[str, frozenset[str]] = {
     "discovered": frozenset({"resolved"}),

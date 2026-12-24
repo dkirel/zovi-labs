@@ -13,9 +13,7 @@ from sqlalchemy.orm import Session, joinedload
 from prospector.config import DimensionConfig, GateConfig, ResolvedConfig
 from prospector.db.models import (
     Brand,
-    BrandPlace,
     Brief,
-    Campaign,
     Candidate,
     Claim,
     ClaimConflict,
@@ -26,6 +24,7 @@ from prospector.db.models import (
     Run,
     Scorecard,
 )
+from prospector.db.queries import brand_claims, brand_places, find_campaign
 from prospector.evidence.pack import copies_of_company_text, effective_source_class, short_id
 from prospector.report.models import (
     SECTIONS,
@@ -36,15 +35,14 @@ from prospector.report.models import (
     Location,
     Source,
 )
-from prospector.steps.brief import label, what_we_do_not_know
+from prospector.steps.brief import what_we_do_not_know
 from prospector.steps.grade import DimensionOutcome, GateOutcome
 from prospector.steps.score import RecommendationResult, recommendation_sort_key
+from prospector.utils.text import label, words
 
 
 def build_report(session: Session, config: ResolvedConfig, now: datetime) -> LeadReport:
-    campaign = session.scalars(
-        select(Campaign).where(Campaign.name == config.campaign.name)
-    ).first()
+    campaign = find_campaign(session, config.campaign.name)
     if campaign is None:
         raise ValueError(f"campaign {config.campaign.name!r} has no results yet")
     candidates = session.scalars(
@@ -135,7 +133,9 @@ def _lead(
         for row in session.scalars(select(DimensionGrade).where(DimensionGrade.run_id == run.id))
     }
     conflicts = _conflicts(session, run.id)
-    places = _places(session, brand.id)
+    places = sorted(
+        brand_places(session, brand.id), key=lambda place: (place.locality or "", place.name)
+    )
     brief = session.scalars(select(Brief).where(Brief.run_id == run.id)).first()
     gates = [gate_rows[key] for key in focus.gates if key in gate_rows]
     grades = [grade_rows[key] for key in focus.dimensions if key in grade_rows]
@@ -217,18 +217,7 @@ def _reasons(card: Scorecard) -> list[str]:
     blockers = card.blockers
     if card.outcome == "rejected":
         blockers = [item for item in blockers if item.startswith("gate_failed:")]
-    return [item.replace(":", ": ").replace("_", " ") for item in blockers]
-
-
-def _places(session: Session, brand_id: uuid.UUID) -> list[Place]:
-    links = session.scalars(
-        select(BrandPlace)
-        .where(BrandPlace.brand_id == brand_id)
-        .options(joinedload(BrandPlace.place))
-    )
-    return sorted(
-        (link.place for link in links), key=lambda place: (place.locality or "", place.name)
-    )
+    return [words(item).replace(":", ": ") for item in blockers]
 
 
 def _conflicts(session: Session, run_id: uuid.UUID) -> list[str]:
@@ -246,12 +235,7 @@ def _conflicts(session: Session, run_id: uuid.UUID) -> list[str]:
 
 def _claims(session: Session, brand: Brand, copy_threshold: float) -> list[Source]:
     """Every checked claim. Unsupported ones stay visible in the data, with the reason."""
-    rows = session.scalars(
-        select(Claim)
-        .where(Claim.brand_id == brand.id)
-        .options(joinedload(Claim.document))
-        .order_by(Claim.created_at, Claim.id)
-    ).all()
+    rows = brand_claims(session, brand.id)
     copies = copies_of_company_text(session, brand, [row.document for row in rows], copy_threshold)
     return [
         Source(

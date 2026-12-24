@@ -1,9 +1,20 @@
-"""Show checked evidence to a model."""
+"""Show pages and checked evidence to a model."""
 
 from __future__ import annotations
 
+from prospector.db.models import Document
 from prospector.evidence.pack import EvidencePack
 from prospector.prompting import sections, untrusted
+
+
+def render_page(
+    document: Document, *, max_chars: int, links_title: str, max_links: int | None = None
+) -> str:
+    links = "\n".join(f"- {link['text']} | {link['url']}" for link in document.links[:max_links])
+    text = document.text[:max_chars]
+    return untrusted(
+        f"{document.title or ''}\n\n{text}\n\n{links_title}:\n{links}", url=document.final_url
+    )
 
 
 def render_claims(pack: EvidencePack) -> str:

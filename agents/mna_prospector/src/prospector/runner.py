@@ -14,16 +14,17 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from prospector.config import ResolvedConfig
-from prospector.db.models import Brand, BrandPlace, Campaign, Candidate, Run
+from prospector.db.models import Brand, BrandPlace, Candidate, Run
+from prospector.db.queries import find_campaign, save_campaign
 from prospector.graph import RECURSION_LIMIT
 from prospector.llm.costs import spent_so_far
 from prospector.llm.errors import BudgetExceededError, ProviderSetupError
 from prospector.prompting import prompt_versions
 from prospector.resolve.match import own_domain
 from prospector.services import Services
-from prospector.sources.urls import normalize_url, registrable_domain
 from prospector.status import OUTCOMES, transition
 from prospector.steps.priority import QueueItem, investigation_order
+from prospector.utils.urls import normalize_url, registrable_domain
 from workflows_shared.logging import get_logger
 
 logger = get_logger(__name__)
@@ -40,22 +41,6 @@ class RunResult:
     cost_usd: float
 
 
-def get_campaign(session: Session, config: ResolvedConfig) -> Campaign:
-    """Find or create the campaign row, keeping its stored config current."""
-    campaign = session.scalars(
-        select(Campaign).where(Campaign.name == config.campaign.name)
-    ).first()
-    if campaign is None:
-        campaign = Campaign(name=config.campaign.name)
-        session.add(campaign)
-    campaign.focus = config.focus.name
-    campaign.geography = config.geography.name
-    campaign.config_hash = config.config_hash
-    campaign.resolved_config = config.model_dump(mode="json", exclude={"config_dir"})
-    session.flush()
-    return campaign
-
-
 def queue_url(services: Services, url: str, name: str | None = None) -> uuid.UUID:
     """Queue one business by its website, creating the brand and candidate when new."""
     website = normalize_url(url)
@@ -63,7 +48,7 @@ def queue_url(services: Services, url: str, name: str | None = None) -> uuid.UUI
         raise ValueError(f"{url!r} is not a public website address")
     domain = own_domain(website, services.reference.shared_hosts)
     with services.sessions.begin() as session:
-        campaign = get_campaign(session, services.config)
+        campaign = save_campaign(session, services.config)
         same = Brand.primary_domain == domain if domain else Brand.website == website
         brand = session.scalars(select(Brand).where(same)).first()
         if brand is None:
@@ -115,14 +100,15 @@ def next_candidates(services: Services, limit: int) -> list[uuid.UUID]:
     return [uuid.UUID(key) for key in order]
 
 
-def investigated_count(services: Services) -> int:
-    """Candidates that already used an investigation slot in this campaign."""
+def room_for_new(services: Services, wanted: int) -> int:
+    """How many of the wanted investigations the campaign's limit still allows."""
     with services.sessions() as session:
-        return session.scalars(
+        used = session.scalars(
             select(func.count(func.distinct(Run.candidate_id)))
             .join(Candidate)
             .where(Candidate.campaign_id == _campaign_id(session, services.config))
         ).one()
+    return max(0, min(wanted, services.config.campaign.max_investigations - used))
 
 
 def unfinished_runs(services: Services, include_failed: bool) -> list[uuid.UUID]:
@@ -211,9 +197,8 @@ def investigate_queue(
     results = execute_runs(
         services, graph, unfinished_runs(services, retry_failed)[:limit], concurrency
     )
-    slots = services.config.campaign.max_investigations - investigated_count(services)
-    room = min(limit - len(results), slots)
-    if room <= 0:
+    room = room_for_new(services, limit - len(results))
+    if not room:
         return results
     pending = next_candidates(services, room)
     with ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:
@@ -252,4 +237,5 @@ def _result(services: Services, run_id: uuid.UUID) -> RunResult:
 
 
 def _campaign_id(session: Session, config: ResolvedConfig) -> uuid.UUID | None:
-    return session.scalars(select(Campaign.id).where(Campaign.name == config.campaign.name)).first()
+    campaign = find_campaign(session, config.campaign.name)
+    return campaign.id if campaign else None

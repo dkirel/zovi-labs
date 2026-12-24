@@ -6,19 +6,19 @@ until an operator allows it to be sent again, because it may have been billed.
 
 from __future__ import annotations
 
-import hashlib
 import json
 from collections.abc import Sequence
 from dataclasses import asdict
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from prospector.db.models import ModelCall
 from prospector.db.session import SessionFactory
 from prospector.llm.errors import WaitingCallError
 from prospector.llm.provider import ProviderReply, ProviderRequest, Usage
+from prospector.utils.text import sha256_hex
 
 SHORT_KEY = 12
 MIN_KEY_PREFIX = 8
@@ -30,7 +30,7 @@ class CallLog:
 
     def reply(self, key: str) -> ProviderReply | None:
         with self._sessions() as session:
-            row = session.scalars(select(ModelCall).where(ModelCall.request_key == key)).first()
+            row = session.scalars(_by_key(key)).first()
         if row is None or row.status == "failed":
             return None
         if row.response_json is not None:
@@ -55,7 +55,7 @@ class CallLog:
         self, key: str, request: ProviderRequest, run_id: UUID | None, stage: str | None
     ) -> None:
         with self._sessions.begin() as session:
-            row = session.scalars(select(ModelCall).where(ModelCall.request_key == key)).first()
+            row = session.scalars(_by_key(key)).first()
             if row is None:
                 row = ModelCall(request_key=key)
                 session.add(row)
@@ -71,7 +71,7 @@ class CallLog:
     def complete(self, key: str, reply: ProviderReply, cost: float, latency_ms: int) -> None:
         """Store the reply. Cost and tokens add up, since a repeated request is paid for again."""
         with self._sessions.begin() as session:
-            row = _row(session, key)
+            row = session.scalars(_by_key(key)).one()
             row.status = "completed"
             row.error = None
             row.response_json = {"content": reply.content, "stop_reason": reply.stop_reason}
@@ -82,20 +82,20 @@ class CallLog:
 
     def mark(self, key: str, status: str, error: str | None = None) -> None:
         with self._sessions.begin() as session:
-            row = _row(session, key)
+            row = session.scalars(_by_key(key)).one()
             row.status = status
             if error is not None:
                 row.error = error
 
 
-def _row(session: Session, key: str) -> ModelCall:
-    return session.scalars(select(ModelCall).where(ModelCall.request_key == key)).one()
+def _by_key(key: str) -> Select[ModelCall]:
+    return select(ModelCall).where(ModelCall.request_key == key)
 
 
 def request_key(request: ProviderRequest, scope: str) -> str:
     """Identify a logical request, so that the same question is only ever paid for once."""
     body = json.dumps({**asdict(request), "scope": scope}, sort_keys=True, default=str)
-    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+    return sha256_hex(body)
 
 
 def waiting_calls(session: Session) -> Sequence[ModelCall]:

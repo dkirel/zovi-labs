@@ -9,17 +9,11 @@ from typing import Any
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
-from prospector.report.models import SECTIONS, LeadRecord, LeadReport
+from prospector.report.models import SECTION_TITLES, LeadRecord, LeadReport
+from prospector.utils.text import words
 
 TEMPLATES = Path(__file__).with_name("templates")
 
-SECTION_TITLES = {
-    "recommended": "Recommended",
-    "needs_evidence": "Promising, but needs evidence",
-    "not_recommended": "Well evidenced, short of the bar",
-    "below_bar": "Cannot reach the bar",
-    "rejected": "Rejected on a gate",
-}
 CSV_COLUMNS: tuple[str, ...] = (
     "rank",
     "status",
@@ -70,9 +64,9 @@ def render_html(report: LeadReport) -> str:
         lstrip_blocks=True,
     )
     environment.filters["web_url"] = web_url
-    environment.filters["words"] = lambda value: str(value).replace("_", " ")
+    environment.filters["words"] = words
     return environment.get_template("report.html.j2").render(
-        report=report, sections=[(key, SECTION_TITLES[key]) for key in SECTIONS]
+        report=report, sections=list(SECTION_TITLES.items())
     )
 
 

@@ -25,11 +25,9 @@ from sqlalchemy import (
 from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
+from prospector.utils.clock import utc_now
+
 SCHEMA = "prospector"
-
-
-def utcnow() -> datetime:
-    return datetime.now(UTC)
 
 
 class UtcDateTime(TypeDecorator[datetime]):
@@ -67,7 +65,7 @@ class Base(DeclarativeBase):
     }
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(default=utc_now)
 
 
 def _fk(target: str, **kwargs: Any) -> Any:
@@ -191,7 +189,7 @@ class Run(Base):
     status: Mapped[str] = mapped_column(String(32))
     force_brief: Mapped[bool] = mapped_column(default=False)
     prompt_versions: Mapped[dict[str, Any]]
-    started_at: Mapped[datetime] = mapped_column(default=utcnow)
+    started_at: Mapped[datetime] = mapped_column(default=utc_now)
     ended_at: Mapped[datetime | None]
     stop_reason: Mapped[str | None]
     cost_usd: Mapped[float] = mapped_column(default=0.0)
