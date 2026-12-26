@@ -99,16 +99,20 @@ class LangChainProvider:
         if request.effort:
             aliases = self._integration.effort_aliases
             options["reasoning_effort"] = aliases.get(request.effort, request.effort)
-        return init_chat_model(
-            request.model,
-            model_provider=self._integration.model_provider,
-            api_key=self._api_key,
-            max_tokens=request.max_tokens,
-            timeout=TIMEOUT_SECONDS,
-            # Retrying is done here, for the reason given in `AnthropicProvider`.
-            max_retries=self._integration.max_retries,
-            **options,
-        )
+        try:
+            return init_chat_model(
+                request.model,
+                model_provider=self._integration.model_provider,
+                api_key=self._api_key,
+                max_tokens=request.max_tokens,
+                timeout=TIMEOUT_SECONDS,
+                # Retrying is done here, for the reason given in `AnthropicProvider`.
+                max_retries=self._integration.max_retries,
+                **options,
+            )
+        except Exception as error:
+            # Nothing was sent, and the next call would fail in the same way.
+            raise ProviderSetupError(f"could not open {request.model}: {error}") from error
 
     def _invoke(self, call: Callable[[], Any]) -> Any:
         for attempt in range(1, self._max_attempts + 1):
@@ -132,7 +136,28 @@ class LangChainProvider:
                 if type(error).__name__ in ("ConnectError", "ConnectTimeout"):
                     raise ProviderRejectedError("could not connect to the API") from error
                 raise ProviderAmbiguousError(LOST) from error
+            except Exception as error:
+                raise _unclassified(error) from error
         raise AssertionError("unreachable")
+
+
+def _unclassified(error: Exception) -> Exception:
+    """Sort an error that the LangChain package has no class for, by its HTTP status."""
+    status = _status(error) or (_status(error.__cause__) if error.__cause__ else None)
+    if status == 402:
+        return ProviderSetupError(f"the API refused this account: {error}")
+    # A timeout (408) or a closed connection (499) does not tell whether the request ran.
+    if status is not None and 400 <= status < 500 and status not in (408, 499):
+        return ProviderRejectedError(f"API error {status}: {error}")
+    return ProviderAmbiguousError(f"unexpected {type(error).__name__}: {error}")
+
+
+def _status(error: BaseException) -> int | None:
+    for name in ("status_code", "code"):
+        value = getattr(error, name, None)
+        if isinstance(value, int):
+            return value
+    return None
 
 
 def _to_function(tool: dict[str, Any]) -> dict[str, Any]:

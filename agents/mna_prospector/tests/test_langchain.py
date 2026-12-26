@@ -27,7 +27,7 @@ from prospector.llm.errors import (
 from prospector.llm.gateway import CallContext
 from prospector.llm.provider import ProviderRequest, Usage
 from prospector.llm.providers.gemini import GEMINI
-from prospector.llm.providers.langchain import LangChainProvider
+from prospector.llm.providers.langchain import Integration, LangChainProvider
 from prospector.tools import tool_definitions
 from prospector.utils.clock import utc_now
 
@@ -163,8 +163,11 @@ def error_body(status: int, message: str) -> dict[str, Any]:
     [
         (400, "bad schema", ProviderRejectedError, 1),
         (400, "API key not valid", ProviderSetupError, 1),
+        (402, "pay", ProviderSetupError, 1),
         (403, "no", ProviderSetupError, 1),
         (404, "no", ProviderSetupError, 1),
+        (408, "slow", ProviderAmbiguousError, 1),
+        (413, "too long", ProviderRejectedError, 1),
         (429, "GenerateRequestsPerMinutePerProjectPerModel", ProviderRejectedError, 2),
         (429, "GenerateRequestsPerDayPerProjectPerModel-FreeTier", ProviderSetupError, 1),
         (503, "busy", ProviderRejectedError, 2),
@@ -204,6 +207,17 @@ def test_a_lost_connection_is_never_retried(
     with pytest.raises(error):
         gemini(handler, monkeypatch).send(request())
     assert len(calls) == 1
+
+
+def test_an_unreadable_reply_may_have_been_billed(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(ProviderAmbiguousError):
+        gemini(lambda sent: httpx2.Response(200, text="<html>"), monkeypatch).send(request())
+
+
+def test_a_model_that_cannot_be_opened_is_a_setup_problem() -> None:
+    provider = LangChainProvider(Integration("no_such_provider"), "test-key")
+    with pytest.raises(ProviderSetupError, match="no_such_provider"):
+        provider.send(request())
 
 
 def test_the_wait_follows_what_the_api_asks_for(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -19,6 +19,7 @@ import prospector.llm.providers.anthropic as provider_module
 from prospector.config import ModelConfig, load_config
 from prospector.db.models import ModelCall
 from prospector.db.session import SessionFactory
+from prospector.llm.call_log import request_key
 from prospector.llm.costs import CostMeter, check_pricing
 from prospector.llm.errors import (
     BudgetExceededError,
@@ -39,6 +40,7 @@ from prospector.llm.provider import (
     Usage,
 )
 from prospector.llm.providers.anthropic import AnthropicProvider
+from prospector.utils.text import sha256_hex
 
 
 class Answer(BaseModel):
@@ -262,3 +264,12 @@ def test_a_web_search_returns_plain_links(monkeypatch: pytest.MonkeyPatch) -> No
     assert reply.search_hits() == [SearchHit("https://a.com/", "A")]
     [tool] = sent[0]["tools"]
     assert (tool["type"], tool["max_uses"]) == ("web_search_1", 1)
+
+
+def test_unused_request_fields_do_not_change_the_key() -> None:
+    """A new optional field must not make every stored call look unsent."""
+    body = {"role": "grade", "model": "some-model", "prompt_version": "v1", "system": "system",
+            "messages": [{"role": "user", "content": "x"}], "max_tokens": 10, "scope": "s",
+    }  # fmt: skip
+    assert request_key(REQUEST, "s") == sha256_hex(json.dumps(body, sort_keys=True))
+    assert request_key(replace(REQUEST, effort="low"), "s") != request_key(REQUEST, "s")

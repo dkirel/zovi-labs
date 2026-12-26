@@ -35,7 +35,7 @@ from prospector.db.session import SessionFactory, driver_url, make_engine, make_
 from prospector.discovery.run import discover
 from prospector.graph import build_graph, postgres_checkpointer
 from prospector.llm.call_log import request_key
-from prospector.llm.errors import ProviderAmbiguousError
+from prospector.llm.errors import ProviderAmbiguousError, ProviderSetupError
 from prospector.llm.provider import ProviderRequest
 from prospector.report.build import build_report
 from prospector.report.models import LeadRecord
@@ -266,6 +266,27 @@ def test_command_cost_limit_pauses_and_a_later_command_continues(tmp_path: Path)
     assert (done.run_id, done.status) == (paused.run_id, "recommended")
     with sessions() as session:
         assert session.scalar(select(func.count()).select_from(Run)) == 1
+
+
+def test_a_refusing_provider_leaves_the_rest_of_the_queue_alone(tmp_path: Path) -> None:
+    provider, web = dining_world()
+    services = make_services(make_sessions(tmp_path / "app.db"), provider, web)
+    for url, name in ((GOOD, "Lunas Tacos"), (OWNED, "Chain Owned Grill")):
+        queue_url(services, url, name)
+
+    def refuse(request: ProviderRequest) -> None:
+        raise ProviderSetupError("the daily quota is used up")
+
+    provider.before_send = refuse
+    with (
+        _sqlite_graph(services, tmp_path / "graph.db") as graph,
+        pytest.raises(ProviderSetupError),
+    ):
+        investigate_queue(services, graph, limit=2, concurrency=1)
+    with services.sessions() as session:
+        assert session.scalars(select(Run.status)).all() == ["paused"]
+        statuses = session.scalars(select(Candidate.status)).all()
+    assert sorted(statuses) == ["investigating", "queued"]
 
 
 def test_candidate_budget_is_enforced(tmp_path: Path) -> None:
