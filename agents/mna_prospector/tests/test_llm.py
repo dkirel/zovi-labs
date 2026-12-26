@@ -39,7 +39,7 @@ from prospector.llm.provider import (
     SearchRequest,
     Usage,
 )
-from prospector.llm.providers.anthropic import AnthropicProvider
+from prospector.llm.providers.anthropic import AnthropicClient
 from prospector.utils.text import sha256_hex
 
 
@@ -181,9 +181,9 @@ def test_old_or_missing_prices_stop_paid_work(models: ModelConfig) -> None:
 
 def anthropic_provider(
     handler: Callable[[httpx2.Request], httpx2.Response], monkeypatch: pytest.MonkeyPatch
-) -> AnthropicProvider:
+) -> AnthropicClient:
     monkeypatch.setattr(provider_module.time, "sleep", lambda seconds: None)
-    provider = AnthropicProvider("test-key", max_attempts=2)
+    provider = AnthropicClient("test-key", max_attempts=2)
     client = httpx2.Client(transport=httpx2.MockTransport(handler))
     provider._client = provider._client.with_options(http_client=client)
     return provider

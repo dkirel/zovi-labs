@@ -1,4 +1,4 @@
-"""Any chat model that LangChain supports.
+"""The client for every provider that is reached through LangChain, which is not one itself.
 
 Everything here holds for all of them. What one API does differently goes in its `Integration`,
 in a module of its own such as `gemini.py`.
@@ -62,7 +62,7 @@ class Integration:
     retry_after: Callable[[ModelError], float] = lambda error: 0
 
 
-class LangChainProvider:
+class LangChainClient:
     """Adapter for LangChain chat models."""
 
     def __init__(
@@ -106,7 +106,7 @@ class LangChainProvider:
                 api_key=self._api_key,
                 max_tokens=request.max_tokens,
                 timeout=TIMEOUT_SECONDS,
-                # Retrying is done here, for the reason given in `AnthropicProvider`.
+                # Retrying is done here, for the reason given in `AnthropicClient`.
                 max_retries=self._integration.max_retries,
                 **options,
             )

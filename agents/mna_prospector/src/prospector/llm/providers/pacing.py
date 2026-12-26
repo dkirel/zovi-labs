@@ -9,7 +9,7 @@ from langchain_core.rate_limiters import InMemoryRateLimiter
 from prospector.llm.provider import Provider, ProviderReply, ProviderRequest
 
 
-class PacedProvider:
+class PacedClient:
     """Spaces out requests to each model. Quotas count per model, so roles share its limiter."""
 
     def __init__(self, provider: Provider, requests_per_minute: float) -> None:

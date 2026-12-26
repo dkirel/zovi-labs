@@ -1,6 +1,7 @@
 """Every model API that a profile in `config/models/` can name.
 
-This is the only place that lists providers. To add one that LangChain supports:
+This is the only place that lists providers. A provider is the company or API behind the models, and
+a client is the code that calls it. Providers can share a client, as those behind LangChain do. To add one that LangChain supports:
 
 1. Add its LangChain package to `pyproject.toml`.
 2. Add its key to `settings.py` and the root `.env.example`.
@@ -17,10 +18,10 @@ from dataclasses import dataclass
 
 from prospector.config import ModelConfig
 from prospector.llm.provider import Provider
-from prospector.llm.providers.anthropic import AnthropicProvider
+from prospector.llm.providers.anthropic import AnthropicClient
 from prospector.llm.providers.gemini import GEMINI
-from prospector.llm.providers.langchain import Integration, LangChainProvider
-from prospector.llm.providers.pacing import PacedProvider
+from prospector.llm.providers.langchain import Integration, LangChainClient
+from prospector.llm.providers.pacing import PacedClient
 from prospector.settings import ProspectorSettings
 
 
@@ -34,11 +35,11 @@ class ProviderSpec:
 
 
 def _through_langchain(key_setting: str, integration: Integration) -> ProviderSpec:
-    return ProviderSpec(key_setting, lambda key: LangChainProvider(integration, key))
+    return ProviderSpec(key_setting, lambda key: LangChainClient(integration, key))
 
 
 PROVIDERS: dict[str, ProviderSpec] = {
-    "anthropic": ProviderSpec("anthropic_api_key", AnthropicProvider, can_search=True),
+    "anthropic": ProviderSpec("anthropic_api_key", AnthropicClient, can_search=True),
     "gemini": _through_langchain("google_api_key", GEMINI),
 }
 
@@ -56,7 +57,7 @@ def make_provider(models: ModelConfig, settings: ProspectorSettings) -> Provider
         raise ValueError(f"provider {models.provider!r} cannot search: remove `search_tool`")
     provider = spec.open(api_key(models.provider, settings))
     if models.requests_per_minute:
-        provider = PacedProvider(provider, models.requests_per_minute)
+        provider = PacedClient(provider, models.requests_per_minute)
     return provider
 
 

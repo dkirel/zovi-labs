@@ -27,7 +27,7 @@ from prospector.llm.errors import (
 from prospector.llm.gateway import CallContext
 from prospector.llm.provider import ProviderRequest, Usage
 from prospector.llm.providers.gemini import GEMINI
-from prospector.llm.providers.langchain import Integration, LangChainProvider
+from prospector.llm.providers.langchain import Integration, LangChainClient
 from prospector.tools import tool_definitions
 from prospector.utils.clock import utc_now
 
@@ -51,9 +51,9 @@ def request(**changes: Any) -> ProviderRequest:
     return ProviderRequest(**(values | changes))
 
 
-def gemini(handler: Handler, monkeypatch: pytest.MonkeyPatch) -> LangChainProvider:
+def gemini(handler: Handler, monkeypatch: pytest.MonkeyPatch) -> LangChainClient:
     monkeypatch.setattr(langchain_module.time, "sleep", lambda seconds: None)
-    return LangChainProvider(
+    return LangChainClient(
         GEMINI, "test-key", max_attempts=2, client_args={"transport": httpx2.MockTransport(handler)}
     )
 
@@ -215,7 +215,7 @@ def test_an_unreadable_reply_may_have_been_billed(monkeypatch: pytest.MonkeyPatc
 
 
 def test_a_model_that_cannot_be_opened_is_a_setup_problem() -> None:
-    provider = LangChainProvider(Integration("no_such_provider"), "test-key")
+    provider = LangChainClient(Integration("no_such_provider"), "test-key")
     with pytest.raises(ProviderSetupError, match="no_such_provider"):
         provider.send(request())
 

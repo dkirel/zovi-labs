@@ -24,7 +24,7 @@ logger = get_logger(__name__)
 _SETUP_STATUS = frozenset({401, 402, 403, 404})
 
 
-class AnthropicProvider:
+class AnthropicClient:
     """Messages API adapter."""
 
     def __init__(self, api_key: str | None = None, max_attempts: int = 5) -> None:

@@ -10,8 +10,8 @@ from prospector.config import ModelConfig, load_config
 from prospector.llm.errors import ProviderSetupError
 from prospector.llm.provider import ProviderReply, ProviderRequest
 from prospector.llm.providers import PROVIDERS, api_key, make_provider
-from prospector.llm.providers.anthropic import AnthropicProvider
-from prospector.llm.providers.pacing import PacedProvider
+from prospector.llm.providers.anthropic import AnthropicClient
+from prospector.llm.providers.pacing import PacedClient
 from prospector.settings import ProspectorSettings
 
 CONFIG_DIR = Path(__file__).parents[1] / "config"
@@ -40,9 +40,9 @@ def test_the_profile_setting_picks_the_provider(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setenv("GOOGLE_API_KEY", "")
     settings = ProspectorSettings()
     claude = make_provider(load_models("anthropic", monkeypatch), settings)
-    assert isinstance(claude, AnthropicProvider)
+    assert isinstance(claude, AnthropicClient)
     gemini = make_provider(load_models("gemini", monkeypatch), settings)
-    assert isinstance(gemini, PacedProvider)
+    assert isinstance(gemini, PacedClient)
     with pytest.raises(ProviderSetupError, match="no API key"):
         gemini.send(REQUEST)
 
@@ -67,7 +67,7 @@ def test_pacing_is_shared_by_the_roles_of_one_model() -> None:
         def send(self, request: ProviderRequest) -> ProviderReply:
             return ProviderReply([], "end_turn")
 
-    paced = PacedProvider(Echo(), 60)
+    paced = PacedClient(Echo(), 60)
     paced.send(REQUEST)
     paced.send(REQUEST)
     assert len(paced._limiters) == 1
