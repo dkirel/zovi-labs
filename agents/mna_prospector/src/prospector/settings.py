@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import SettingsConfigDict
 
 from workflows_shared.settings import Settings
@@ -19,6 +19,10 @@ class ProspectorSettings(Settings):
     )
 
     config_dir: Path | None = Field(default=None, validation_alias="PROSPECTOR_CONFIG_DIR")
+    model_profile: str = Field(
+        default="anthropic", min_length=1, validation_alias="PROSPECTOR_MODEL_PROFILE"
+    )
+    google_api_key: SecretStr | None = None
     checkpointer: Literal["sqlite", "postgres"] = Field(
         default="sqlite", validation_alias="PROSPECTOR_CHECKPOINTER"
     )

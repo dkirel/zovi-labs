@@ -10,6 +10,7 @@ class DiscoveryReport:
     """Counts at each step, so that nothing is lost silently."""
 
     places: dict[str, int] = field(default_factory=dict)
+    web_search_off: bool = False
     searches: int = 0
     searches_failed: int = 0
     pages_read: int = 0

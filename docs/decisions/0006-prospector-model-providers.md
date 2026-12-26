@@ -1,0 +1,22 @@
+# 0006: Prospector model providers
+
+## Context
+
+Prospector called the Anthropic SDK directly. We want to switch between model APIs with a setting, first to run live tests on Gemini's free tier, and to add others, such as OpenAI, without touching the workflow.
+
+## Decision
+
+- `PROSPECTOR_MODEL_PROFILE` names a file in `config/models/`: a provider, a model per role, prices and limits.
+- The rest of the code sees one format for requests and replies (`llm/provider.py`). It is the block format of Anthropic's Messages API, which the checkpoints, call log and tests already used.
+- `llm/providers/` holds the clients. Its registry is the only list of providers.
+- Claude stays on the Anthropic SDK, which exposes prompt caching, strict tools and web search as we use them. Every other provider goes through one LangChain client. What an API does differently is declared in an `Integration`, such as `GEMINI`.
+- A provider's own message is stored next to the converted reply and sent back unchanged. Gemini needs this for its thought signatures.
+- Retries stay in our code, not in LangChain, because a request that timed out may have been billed.
+- A used-up daily quota pauses a run like a bad key does, instead of failing the business.
+
+## Consequences
+
+- Adding a provider takes a package, a key, a registry entry and a profile. The gateway and the workflow do not change.
+- The Gemini profile has no web search, because Google Search grounding is not part of the free tier. LangChain providers can gain search later by filling in `ProviderRequest.search`.
+- Prompts are tuned for none of the other models. A profile that passes `make test-live` works, but says nothing about the quality of its briefs.
+- Results are not separated by model in the database, so test runs need a database of their own.

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -13,7 +15,7 @@ from prospector_world import FIXTURE_CONFIG, make_sessions
 from pydantic import BaseModel
 from sqlalchemy import select
 
-import prospector.llm.provider as provider_module
+import prospector.llm.providers.anthropic as provider_module
 from prospector.config import ModelConfig, load_config
 from prospector.db.models import ModelCall
 from prospector.db.session import SessionFactory
@@ -29,7 +31,14 @@ from prospector.llm.errors import (
     ProviderSetupError,
 )
 from prospector.llm.gateway import CallContext, ModelGateway
-from prospector.llm.provider import AnthropicProvider, ProviderReply, ProviderRequest, Usage
+from prospector.llm.provider import (
+    ProviderReply,
+    ProviderRequest,
+    SearchHit,
+    SearchRequest,
+    Usage,
+)
+from prospector.llm.providers.anthropic import AnthropicProvider
 
 
 class Answer(BaseModel):
@@ -229,3 +238,27 @@ def test_a_reply_is_converted_with_its_usage(monkeypatch: pytest.MonkeyPatch) ->
     reply = provider.send(REQUEST)
     assert reply.text() == "hi"
     assert reply.usage == Usage(5, 6, 7, 0, 1)
+
+
+def test_a_web_search_returns_plain_links(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[dict[str, Any]] = []
+    result = {"type": "web_search_result", "url": "https://a.com/", "title": "A", "page_age": None,
+              "encrypted_content": "x"}  # fmt: skip
+    body: dict[str, Any] = {
+        "id": "m", "type": "message", "role": "assistant", "model": "some-model",
+        "content": [
+            {"type": "web_search_tool_result", "tool_use_id": "s", "content": [result, result]}
+        ],
+        "stop_reason": "end_turn", "stop_sequence": None,
+        "usage": {"input_tokens": 5, "output_tokens": 6},
+    }  # fmt: skip
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        sent.append(json.loads(request.content))
+        return httpx2.Response(200, json=body)
+
+    request = replace(REQUEST, search=SearchRequest("web_search_1", "US"))
+    reply = anthropic_provider(handler, monkeypatch).send(request)
+    assert reply.search_hits() == [SearchHit("https://a.com/", "A")]
+    [tool] = sent[0]["tools"]
+    assert (tool["type"], tool["max_uses"]) == ("web_search_1", 1)

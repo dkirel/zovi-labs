@@ -74,11 +74,8 @@ class FakeProvider:
         usage = Usage(input_tokens=1000, output_tokens=200)
         if request.role == "search":
             query = _content(request).removeprefix("Search query: ")
-            hits = [
-                {"type": "web_search_result", "url": url, "title": title}
-                for url, title in self.searches.get(query, [])
-            ]
-            block = {"type": "web_search_tool_result", "tool_use_id": "s", "content": hits}
+            hits = [{"url": url, "title": title} for url, title in self.searches.get(query, [])]
+            block = {"type": "search_results", "hits": hits}
             return ProviderReply([block], "end_turn", Usage(100, 10, web_search_requests=1))
         if request.role == "investigate":
             return self._investigate(request, usage)

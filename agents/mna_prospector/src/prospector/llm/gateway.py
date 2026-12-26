@@ -14,7 +14,6 @@ from dataclasses import dataclass
 from typing import Any, TypeVar
 from uuid import UUID
 
-import anthropic
 from pydantic import BaseModel, ValidationError
 
 from prospector.config import ModelConfig
@@ -24,11 +23,18 @@ from prospector.llm.costs import CostMeter, reservation, usage_cost, worst_case_
 from prospector.llm.errors import (
     IndeterminateCallError,
     InvalidAnswerError,
+    ModelCallError,
     ProviderAmbiguousError,
     ProviderRejectedError,
     ProviderSetupError,
 )
-from prospector.llm.provider import Provider, ProviderReply, ProviderRequest
+from prospector.llm.provider import (
+    Provider,
+    ProviderReply,
+    ProviderRequest,
+    SearchHit,
+    SearchRequest,
+)
 from prospector.prompting import Prompt, load_prompt
 from workflows_shared.logging import get_logger
 
@@ -47,13 +53,6 @@ class CallContext:
     stage: str | None = None
     meters: tuple[CostMeter, ...] = ()
     scope: str = ""
-
-
-@dataclass(frozen=True)
-class SearchHit:
-    url: str
-    title: str
-    page_age: str | None = None
 
 
 class ModelGateway:
@@ -98,7 +97,7 @@ class ModelGateway:
                     role,
                     load_prompt(role),
                     messages,
-                    output_schema=anthropic.transform_schema(response_type),
+                    output_schema=response_type.model_json_schema(),
                 ),
                 context,
             )
@@ -138,31 +137,14 @@ class ModelGateway:
 
     def search(self, query: str, country: str, context: CallContext) -> list[SearchHit]:
         """Run one web search and return its links. Nothing here is evidence."""
-        tool = {
-            "type": self._models.search_tool.version,
-            "name": "web_search",
-            "max_uses": 1,
-            "allowed_callers": ["direct"],
-            "user_location": {"type": "approximate", "country": country},
-        }
+        if self._models.search_tool is None:
+            raise ModelCallError("web search is off in this model profile")
+        if self._models.search_tool.version is None:
+            raise ModelCallError("the search tool has no version")
+        search = SearchRequest(self._models.search_tool.version, country)
         messages = [{"role": "user", "content": f"Search query: {query}"}]
-        request = self._request("search", load_prompt("search"), messages, tools=[tool])
-        reply, _ = self._execute(request, context)
-        hits: dict[str, SearchHit] = {}
-        for block in reply.content:
-            results = block.get("content")
-            if block.get("type") != "web_search_tool_result":
-                continue
-            if not isinstance(results, list):
-                logger.warning("web search failed: %s", results)
-                continue
-            for item in results:
-                if item.get("type") == "web_search_result" and item.get("url"):
-                    hits.setdefault(
-                        item["url"],
-                        SearchHit(item["url"], item.get("title") or "", item.get("page_age")),
-                    )
-        return list(hits.values())
+        request = self._request("search", load_prompt("search"), messages, search=search)
+        return self._execute(request, context)[0].search_hits()
 
     def _request(
         self,
@@ -172,11 +154,12 @@ class ModelGateway:
         *,
         tools: list[dict[str, Any]] | None = None,
         output_schema: dict[str, Any] | None = None,
+        search: SearchRequest | None = None,
     ) -> ProviderRequest:
         try:
             model = self._models.roles[role]
         except KeyError as error:
-            raise ValueError(f"config/models.yaml has no model for role {role!r}") from error
+            raise ValueError(f"the model profile has no model for role {role!r}") from error
         return ProviderRequest(
             role=role,
             model=model,
@@ -187,6 +170,7 @@ class ModelGateway:
             effort=self._models.efforts.get(role),
             tools=tools or [],
             output_schema=output_schema,
+            search=search,
         )
 
     def _execute(self, request: ProviderRequest, context: CallContext) -> tuple[ProviderReply, str]:

@@ -38,7 +38,7 @@ Pages that need JavaScript to show their text are not rendered, so some modern s
 Run everything from the repository root.
 
 1. `make setup`
-2. `cp .env.example .env`, then set `ANTHROPIC_API_KEY` and `DATABASE_URL`. For the local database below, use `postgresql://user:password@localhost:5432/zovi`.
+2. `cp .env.example .env`, then set `DATABASE_URL` and the key of your model provider: `ANTHROPIC_API_KEY`, or see [Switch models](#switch-models). For the local database below, use `postgresql://user:password@localhost:5432/zovi`.
 3. `docker compose -f deploy/docker-compose.yml up -d postgres`
 4. `make prospector-migrate`
 5. `uv run prospector sync` fetches the reference data described below. It is free and takes a few minutes the first time.
@@ -79,7 +79,26 @@ This discovers, screens and investigates, then writes the report to `agents/mna_
 - `--max-cost` is a hard limit for the command. A business also has its own limit, $2.50 by default (`config/policy.yaml`).
 - When the limit is reached, run the same command again to continue. Finished model calls are stored and not paid for twice.
 - A call that was cut off may have been billed, so it is not repeated by itself. `prospector calls` lists it, and `prospector calls --retry <id>` followed by `prospector run --retry-failed` sends it again.
-- Paid commands stop if the prices in `config/models.yaml` are older than 90 days.
+- Paid commands stop if the prices in the model profile are older than 90 days.
+
+## Switch models
+
+`PROSPECTOR_MODEL_PROFILE` in `.env` names a file in `config/models/`. That file sets the provider, the model for each role, prices and limits.
+
+| Profile | Provider | Web search | Use it for |
+|---|---|---|---|
+| `anthropic` (default) | Anthropic SDK | yes | Real research |
+| `gemini` | Gemini, through LangChain | no | Cheap checks that the workflow runs |
+
+To test on Gemini's free tier, create a key in [Google AI Studio](https://aistudio.google.com/apikey), then set `GOOGLE_API_KEY` and `PROSPECTOR_MODEL_PROFILE=gemini`. Run `make test-live`: it sends real requests, but reads only made-up web pages.
+
+- **Data:** Google may use free-tier content to improve its products, and people may read it. Do not research confidential targets with it.
+- **Quota:** the free tier limits requests per minute and per day. The profile paces requests, and a run that uses up the day's quota pauses. Run the same command again the next day.
+- **Cost:** reported costs use the paid rates, although the free tier charges nothing. `--max-cost` therefore still protects you if billing is on.
+- **Web search:** Google Search grounding needs a billed project, so it is off. `discover` uses map data only, and the investigator starts from the business's own site.
+- **Mixed results:** screening verdicts and claims are stored per campaign, not per model. Use a separate `DATABASE_URL` and `PROSPECTOR_SQLITE_CHECKPOINT_PATH` for test runs, so that they do not end up in real briefs.
+
+To add another provider, follow the steps in `src/prospector/llm/providers/__init__.py`.
 
 ## Change the target
 
@@ -108,7 +127,8 @@ Smaller chains are left to the home-page check. The thresholds are in `config/so
 | `graph.py`, `nodes.py`, `tools.py` | The investigation of one business |
 | `steps/` | Screening, research, checking, grading, scoring, challenge and brief. Each holds the task text, answer format and checks of its model call |
 | `evidence/` | Quotes, origins, freshness, conflicts and ownership rules |
-| `llm/` | Model calls: provider, costs and limits, call log |
+| `llm/` | Model calls: costs and limits, call log, and the format that every provider shares (`provider.py`) |
+| `llm/providers/` | One client per model API, and the registry that lists them |
 | `report/` | The lead report |
 | `db/` | Tables, sessions, shared queries and stored results |
 | `utils/` | Small helpers for text, URLs and time. They import nothing else from the package |

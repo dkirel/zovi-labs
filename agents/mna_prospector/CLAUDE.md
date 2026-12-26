@@ -9,7 +9,7 @@ A configurable, evidence-driven acquisition research system. It finds exceptiona
 - Build one milestone at a time (`SPEC.md` section 14). Plan first, then implement, then stop and report against each acceptance criterion. The repository path is `agents/mna_prospector/`; the import package and CLI command remain `prospector`.
 - M1 is a quality checkpoint. Leave its pull request open and do not start M2 until the user approves the brief in writing.
 - If the spec is wrong, ambiguous or conflicts with current library docs, say so and propose a change. Do not silently deviate.
-- Check current docs before using LangGraph, the Anthropic API or an external dataset. Do not guess schemas or version strings.
+- Check current docs before using LangGraph, a model API or an external dataset. Do not guess schemas or version strings.
 - Work on a feature branch off `develop`, with small pull requests. The user merges.
 - Keep changes outside this folder to those listed in `SPEC.md` section 5. Never touch `pipelines/`.
 - Do not add agents, dependencies, services or features outside the current milestone. The investigator is the only agent.
@@ -48,11 +48,12 @@ Run everything from the repo root, where `.env` is read.
 
 ## Paid calls
 
-Tests must never use the network or paid APIs. Ask the user before any live run expected to cost more than $5, and always pass `--max-cost`.
+Tests must never use the network or paid APIs. The one exception is `tests/test_live.py`, marked `live`, which only runs with `make test-live`. Ask the user before any live run expected to cost more than $5, and always pass `--max-cost`.
 
 ## Conventions
 
 - Focus, geography, policy, models and sources live in `config/`. A focus may tighten policy, never loosen it.
+- `PROSPECTOR_MODEL_PROFILE` picks the model profile in `config/models/`. Only `llm/providers/` may import a model library, and only its registry lists providers. Its docstring has the steps to add one.
 - Prompts live in `src/prospector/prompts/` with a version header. Bump the version on any change.
 - Type everything. Use pydantic models at every boundary.
 - Prefer small pure functions. Keep database and network access at the edges.

@@ -16,7 +16,7 @@ class ProviderRejectedError(ModelCallError):
 
 
 class ProviderSetupError(RuntimeError):
-    """The key, account or model name is wrong, so every other call would fail as well.
+    """The key, account, model name or daily quota stops every other call as well.
 
     This is not a `ModelCallError`: steps may work around one bad call, but not around this.
     """

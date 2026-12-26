@@ -6,6 +6,8 @@ from pathlib import Path
 
 import pytest
 
+from prospector.settings import ProspectorSettings
+
 
 def pytest_runtest_setup(item: pytest.Item) -> None:
     """Fail rather than silently skip a marked Postgres test in CI."""
@@ -29,6 +31,17 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[object]):
     ):
         report.outcome = "failed"
         report.longrepr = (str(item.fspath), 0, "postgres-marked tests must not be skipped in CI")
+
+
+# Offline tests must not depend on the developer's own `.env`, and some load config on import.
+_CHOSEN_PROFILE = ProspectorSettings().model_profile
+os.environ["PROSPECTOR_MODEL_PROFILE"] = "anthropic"
+
+
+@pytest.fixture
+def chosen_profile() -> str:
+    """The model profile that the developer chose, for live tests."""
+    return _CHOSEN_PROFILE
 
 
 # Test files are imported one by one, so shared helpers need their folder on the path.

@@ -18,6 +18,7 @@ from prospector.discovery.run import discover as run_discovery
 from prospector.graph import build_graph, open_checkpointer
 from prospector.llm.call_log import SHORT_KEY, allow_retry, waiting_calls
 from prospector.llm.errors import BudgetExceededError, PricingError
+from prospector.llm.providers import api_key
 from prospector.reference import sync_reference
 from prospector.report.build import build_report
 from prospector.report.models import LeadReport
@@ -109,7 +110,11 @@ def check(campaign: CampaignOption = "v1") -> None:
     config = services.config
     typer.echo(f"Config: ok ({config.focus.name}, {config.geography.name})")
     typer.echo("Prices: ok\nDatabase: ok\nReference data: ok")
-    typer.echo(f"API key: {'set' if settings.anthropic_api_key else 'not set in .env'}")
+    provider = config.models.provider
+    key = "set" if api_key(provider, settings) else "not set in .env"
+    typer.echo(f"Models: {settings.model_profile}, API key for {provider}: {key}")
+    if config.models.search_tool is None:
+        typer.echo("Web search: off in this model profile")
     typer.echo(f"Operator contact: {settings.operator_contact or 'not set'}")
 
 
@@ -145,6 +150,8 @@ def _discover(services: Services, overture_path: str | None, paid: bool) -> None
     typer.echo(f"Domains that host many unrelated businesses: {report.shared_hosts}")
     for name, count in report.matching.items():
         typer.echo(f"Matching, {name}: {count}")
+    if report.web_search_off:
+        typer.echo("Web search is off in this model profile, so only map data was used.")
     typer.echo(f"New brands: {report.brands_created}, new candidates: {report.candidates_created}")
     _echo_spend(services, report.stopped_early)
 

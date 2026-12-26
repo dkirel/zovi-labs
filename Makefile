@@ -1,4 +1,4 @@
-.PHONY: setup lint fmt test prospector-migrate forecast-daily forecast-m5 forecast-monthly forecast-tourism forecast-food-demand
+.PHONY: setup lint fmt test test-live prospector-migrate forecast-daily forecast-m5 forecast-monthly forecast-tourism forecast-food-demand
 
 PIPELINES := pipelines
 USE_FEATURES ?= true
@@ -27,8 +27,11 @@ fmt: ## Format and auto-fix lint issues
 	uv run ruff format .
 	uv run ruff check --fix .
 
-test: ## Run all tests
+test: ## Run all offline tests
 	uv run pytest
+
+test-live: ## Send real requests to the models of PROSPECTOR_MODEL_PROFILE
+	uv run pytest agents/mna_prospector -m live -v
 
 prospector-migrate: ## Upgrade the Prospector application schema to the latest revision
 	uv run alembic -c agents/mna_prospector/alembic.ini upgrade head

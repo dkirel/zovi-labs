@@ -210,12 +210,19 @@ class SearchToolPrice(StrictModel):
 
 
 class ModelConfig(ConfigFile):
+    """One model profile: a provider, and which of its models does what."""
+
+    # A name from `prospector.llm.providers.PROVIDERS`.
+    provider: NonEmptyStr
     pricing_review_days: int = Field(ge=1)
     roles: dict[str, str] = Field(min_length=1)
     efforts: dict[str, Effort] = Field(default_factory=dict)
     max_output_tokens: dict[str, int] = Field(default_factory=dict)
     prices: dict[str, ModelPrice]
-    search_tool: SearchToolPrice
+    # Without a search tool, web search is off.
+    search_tool: SearchToolPrice | None = None
+    # Paces calls to each model, for accounts with a low quota.
+    requests_per_minute: float | None = Field(default=None, gt=0)
 
 
 class FetchConfig(StrictModel):
@@ -285,9 +292,11 @@ def _read_yaml(path: Path) -> dict[str, Any]:
 def load_config(campaign_name: str, config_dir: Path | None = None) -> ResolvedConfig:
     """Load and validate one campaign and its referenced configuration files.
 
-    The returned policy is the effective one, with any focus overrides applied.
+    The returned policy is the effective one, with any focus overrides applied. The model profile
+    comes from `PROSPECTOR_MODEL_PROFILE`.
     """
-    root = config_dir or ProspectorSettings().config_dir or DEFAULT_CONFIG_DIR
+    settings = ProspectorSettings()
+    root = config_dir or settings.config_dir or DEFAULT_CONFIG_DIR
 
     def load(model: type[ConfigFileT], path: str) -> ConfigFileT:
         return model.model_validate(_read_yaml(root / f"{path}.yaml"))
@@ -303,7 +312,7 @@ def load_config(campaign_name: str, config_dir: Path | None = None) -> ResolvedC
         "focus": focus,
         "geography": load(GeographyConfig, f"geographies/{campaign.geography}"),
         "policy": _effective_policy(focus, load(PolicyConfig, "policy")),
-        "models": load(ModelConfig, "models"),
+        "models": load(ModelConfig, f"models/{settings.model_profile}"),
         "sources": load(SourcesConfig, "sources"),
     }
     canonical = {name: file.model_dump(mode="json") for name, file in files.items()}

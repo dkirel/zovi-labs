@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Any, Literal
 
-import anthropic
 from pydantic import Field, ValidationError
 from sqlalchemy import select
 
@@ -300,13 +299,13 @@ TOOLS: dict[str, Tool] = {
 }
 
 
-def tool_definitions() -> list[dict[str, Any]]:
+def tool_definitions(*, web_search: bool = True) -> list[dict[str, Any]]:
     return [
         {
             "name": name,
             "description": tool.description,
-            "strict": True,
-            "input_schema": anthropic.transform_schema(tool.input_model),
+            "input_schema": tool.input_model.model_json_schema(),
         }
         for name, tool in TOOLS.items()
+        if web_search or name != "web_search"
     ]
