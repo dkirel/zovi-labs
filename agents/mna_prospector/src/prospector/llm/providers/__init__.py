@@ -1,7 +1,9 @@
 """Every model API that a profile in `config/models/` can name.
 
 This is the only place that lists providers. A provider is the company or API behind the models, and
-a client is the code that calls it. Providers can share a client, as those behind LangChain do. To add one that LangChain supports:
+a client is the code that calls it. Providers can share a client, as those behind LangChain do.
+
+To add a provider that LangChain supports:
 
 1. Add its LangChain package to `pyproject.toml`.
 2. Add its key to `settings.py` and the root `.env.example`.
