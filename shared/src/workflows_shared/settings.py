@@ -20,7 +20,9 @@ class Settings(BaseSettings):
     )
 
     anthropic_api_key: SecretStr | None = None
-    langsmith_api_key: SecretStr | None = None
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_base_url: str = "https://cloud.langfuse.com"
     mlflow_tracking_uri: str = "http://localhost:5000"
     database_url: str | None = None
     log_level: str = "INFO"
