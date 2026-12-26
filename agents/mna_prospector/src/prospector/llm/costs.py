@@ -83,13 +83,16 @@ def check_pricing(models: ModelConfig, review_days: int, today: date) -> None:
         elif price.as_of is None or (today - price.as_of).days > review_days:
             problems.append(f"{model}: price is older than {review_days} days")
     tool = models.search_tool
-    if tool.version is None or tool.price_usd_per_request is None:
+    if tool is None:
+        pass  # Web search is off, so it costs nothing.
+    elif tool.version is None or tool.price_usd_per_request is None:
         problems.append("search tool: version or price is not set")
     elif tool.as_of is None or (today - tool.as_of).days > review_days:
         problems.append(f"search tool: price is older than {review_days} days")
     if problems:
         raise PricingError(
-            "Check config/models.yaml against the official pricing pages. " + "; ".join(problems)
+            "Check the profile in config/models/ against the official pricing pages. "
+            + "; ".join(problems)
         )
 
 
@@ -108,7 +111,7 @@ def usage_cost(models: ModelConfig, model: str, usage: Usage) -> float:
         + usage.cache_read_tokens * (price.cache_read_usd_per_million or 0)
         + usage.cache_write_tokens * (price.cache_write_usd_per_million or 0)
     )
-    search_price = models.search_tool.price_usd_per_request or 0
+    search_price = (models.search_tool and models.search_tool.price_usd_per_request) or 0
     return tokens / 1_000_000 + usage.web_search_requests * search_price
 
 
@@ -119,7 +122,7 @@ def worst_case_cost(models: ModelConfig, request: ProviderRequest) -> float:
     longest = price_of(models, request.model).max_prompt_tokens
     if longest is not None and tokens > longest:
         raise ModelCallError(f"{request.role} prompt is too long for {request.model}")
-    searches = 1 if any(tool.get("max_uses") for tool in request.tools) else 0
+    searches = 1 if request.search else 0
     usage = Usage(
         cache_write_tokens=tokens + searches * SEARCH_RESULT_TOKENS,
         output_tokens=request.max_tokens,

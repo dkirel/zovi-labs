@@ -76,6 +76,9 @@ def plan_searches(discovery: DiscoveryConfig, anchors: Sequence[str]) -> list[Se
 
 def discover_leads(services: Services, campaign_id: uuid.UUID, report: DiscoveryReport) -> None:
     """Search the web, then read names from the pages it finds."""
+    if services.config.models.search_tool is None:
+        report.web_search_off = True
+        return
     plans = plan_searches(services.config.focus.discovery, services.config.geography.place_names)
     try:
         pages = _search(services, campaign_id, plans, report)

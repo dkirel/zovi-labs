@@ -71,7 +71,7 @@ Targets are starting assumptions. Report actual counts, not only percentages, be
 | Quality checks | The root `ruff`, `pyright` and `pytest` config. Add `prospector` to isort's `known-first-party`. No separate linter, type checker or lockfile |
 | Orchestration | LangGraph. SQLite checkpointer locally, Postgres when deployed, chosen by a setting |
 | Settings and logging | `workflows_shared` (`Settings`, `get_logger`). Subclass `Settings` for Prospector-only values |
-| Models | Anthropic Python SDK, called only through `src/prospector/llm/` |
+| Models | Anthropic Python SDK by default, other providers through LangChain chat models. Chosen by a setting, and called only through `src/prospector/llm/` |
 | Database | Postgres 16 in its own `prospector` schema, SQLAlchemy 2 with `psycopg` 3, Alembic |
 | Geodata | DuckDB reading Overture Maps Places GeoParquet, pinned to a recorded release and queried with the current `taxonomy` fields |
 | Fetching | `httpx` and `trafilatura`, with Playwright as fallback |
@@ -87,7 +87,7 @@ Discovery, resolution and screening are application steps, not ML pipelines, so 
 
 No vector database, message queue, cache server or second agent framework in v1.
 
-Default model roles, set in `config/models.yaml` (proposed defaults, not availability guarantees; validate them at implementation time):
+Default model roles, set in `config/models/anthropic.yaml` (proposed defaults, not availability guarantees; validate them at implementation time):
 
 | Role | Model |
 |---|---|
@@ -168,7 +168,7 @@ agents/mna_prospector/
   migrations/
   config/
     policy.yaml              # evidence and recommendation floors for every campaign
-    models.yaml              # model per role, prices
+    models/                  # one profile per provider: model per role, prices, limits
     sources.yaml             # blocked domains, rate limits, data sources and thresholds
     focuses/boutique_wellness.yaml
     geographies/florida.yaml
@@ -188,6 +188,7 @@ agents/mna_prospector/
     reference.py             # reference data, derived from public sources (6.6)
     llm/                     # the only package that calls a model
                              #   provider.py, costs.py, call_log.py, gateway.py, errors.py
+      providers/             # registry, and one client per model API
     db/                      # models.py, session.py, queries.py, results.py
     discovery/               # places.py, search.py, linking.py, brands.py, run.py
     sources/                 # overture.py, technologies.py, form_d.py, fetch.py, page.py, documents.py
@@ -224,7 +225,7 @@ Keep these minimal and call them out in the pull request:
 | `deploy/docker-compose.yml` | Enable the commented-out Postgres service and volume; bind it to localhost | M0 |
 | `.env.example` | Prospector settings, with placeholders only | M0 |
 | `.dockerignore` | `agents/mna_prospector/data` | M0 |
-| Root `Makefile` | `prospector-migrate` in M0; `prospector-review` in M5 | M0, M5 |
+| Root `Makefile` | `prospector-migrate` in M0; `test-live`; `prospector-review` in M5 | M0, M5 |
 | `agents/README.md`, `docs/decisions/` | List the agent; one decision record per major choice, using the next free number | M0, M5 |
 
 Do not change `pipelines/`. Do not move code into `shared/` until a second project needs it, which includes `llm/`.
@@ -434,7 +435,7 @@ Commands that need the data stop and ask for `prospector sync` when it is missin
 | SEC Form D data sets | Private capital raises | Quarterly ZIP files. For any request to sec.gov, use a truthful, configurable `User-Agent` containing an operator contact (email or URL) and stay under 10 requests per second. Do not invent a contact value; make the setting required before SEC requests are enabled. |
 | Company websites | Offer, locations, pricing, team, technology | Main source for the investigator. |
 
-Put web search behind a `SearchProvider` protocol with the Anthropic web search tool as the first implementation.
+Web search is part of the provider interface (`ProviderRequest.search`), with the Anthropic web search tool as the first implementation. A profile without `search_tool` runs without web search.
 
 ### Fetching rules
 
@@ -732,8 +733,8 @@ It binds to localhost and has no authentication in v1. State that in the README.
 
 ## 12. Model calls, cost and security
 
-- The `llm/` package handles structured output validation, retries with backoff, prompt versioning, caching, and token and cost logging. No other code imports the Anthropic SDK.
-- Read prices from `config/models.yaml`, with an `as_of` date and official pricing URL. Paid runs fail closed if a required price is missing or past its configured review age. Include per-model input/output token rates, applicable cache rates, and server-tool search charges; update them from current official pricing rather than requiring ad hoc manual edits before M1.
+- The `llm/` package handles structured output validation, retries with backoff, prompt versioning, caching, and token and cost logging. No code outside `llm/providers/` imports a model library.
+- Read prices from the model profile in `config/models/`, with an `as_of` date and official pricing URL. Paid runs fail closed if a required price is missing or past its configured review age. Include per-model input/output token rates, applicable cache rates, and server-tool search charges; update them from current official pricing rather than requiring ad hoc manual edits before M1.
 - `--max-cost` is required on any command that makes paid calls. Stop cleanly on reaching it.
 - `--dry-run` prints the number of brands and an estimated cost.
 - Report spend by outcome, so money spent on rejected brands is visible.
@@ -745,6 +746,8 @@ It binds to localhost and has no authentication in v1. State that in the README.
 ## 13. Tests and evaluation
 
 ### Tests (no network, no paid calls)
+
+The exception is `tests/test_live.py`, marked `live`, which runs only on demand with `make test-live`.
 
 Use synthetic fixtures and a fake model client.
 

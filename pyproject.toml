@@ -59,5 +59,8 @@ exclude = ["**/.venv", "**/__pycache__", "**/data", "**/mlruns"]
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
 testpaths = ["shared", "pipelines", "agents", "apps"]
-addopts = "--import-mode=importlib"
-markers = ["postgres: requires a PostgreSQL test database"]
+addopts = "--import-mode=importlib -m 'not live'"
+markers = [
+    "postgres: requires a PostgreSQL test database",
+    "live: sends real model requests; run on demand with `make test-live`",
+]

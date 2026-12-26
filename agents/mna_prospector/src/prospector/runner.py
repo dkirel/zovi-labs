@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import uuid
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -193,15 +194,21 @@ def investigate_queue(
     if not room:
         return results
     pending = next_candidates(services, room)
+    refused = threading.Event()
     with ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:
 
         def work(candidate_id: uuid.UUID) -> RunResult | None:
-            # Once money has run out, leave the rest queued instead of opening runs that pause.
+            # Once money has run out or the provider refuses every call, leave the rest queued
+            # instead of opening runs that pause.
             meter = services.gateway.meter
-            if meter.exhausted:
+            if meter.exhausted or refused.is_set():
                 return None
             run_id = start_run(services, candidate_id, force_brief=force_brief)
-            return execute_run(services, graph, run_id)
+            try:
+                return execute_run(services, graph, run_id)
+            except ProviderSetupError:
+                refused.set()
+                raise
 
         results += [result for result in pool.map(work, pending) if result is not None]
     return results

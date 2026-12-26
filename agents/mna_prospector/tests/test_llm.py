@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -13,10 +15,11 @@ from prospector_world import FIXTURE_CONFIG, make_sessions
 from pydantic import BaseModel
 from sqlalchemy import select
 
-import prospector.llm.provider as provider_module
+import prospector.llm.providers.anthropic as provider_module
 from prospector.config import ModelConfig, load_config
 from prospector.db.models import ModelCall
 from prospector.db.session import SessionFactory
+from prospector.llm.call_log import request_key
 from prospector.llm.costs import CostMeter, check_pricing
 from prospector.llm.errors import (
     BudgetExceededError,
@@ -29,7 +32,15 @@ from prospector.llm.errors import (
     ProviderSetupError,
 )
 from prospector.llm.gateway import CallContext, ModelGateway
-from prospector.llm.provider import AnthropicProvider, ProviderReply, ProviderRequest, Usage
+from prospector.llm.provider import (
+    ProviderReply,
+    ProviderRequest,
+    SearchHit,
+    SearchRequest,
+    Usage,
+)
+from prospector.llm.providers.anthropic import AnthropicClient
+from prospector.utils.text import sha256_hex
 
 
 class Answer(BaseModel):
@@ -170,9 +181,9 @@ def test_old_or_missing_prices_stop_paid_work(models: ModelConfig) -> None:
 
 def anthropic_provider(
     handler: Callable[[httpx2.Request], httpx2.Response], monkeypatch: pytest.MonkeyPatch
-) -> AnthropicProvider:
+) -> AnthropicClient:
     monkeypatch.setattr(provider_module.time, "sleep", lambda seconds: None)
-    provider = AnthropicProvider("test-key", max_attempts=2)
+    provider = AnthropicClient("test-key", max_attempts=2)
     client = httpx2.Client(transport=httpx2.MockTransport(handler))
     provider._client = provider._client.with_options(http_client=client)
     return provider
@@ -229,3 +240,36 @@ def test_a_reply_is_converted_with_its_usage(monkeypatch: pytest.MonkeyPatch) ->
     reply = provider.send(REQUEST)
     assert reply.text() == "hi"
     assert reply.usage == Usage(5, 6, 7, 0, 1)
+
+
+def test_a_web_search_returns_plain_links(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[dict[str, Any]] = []
+    result = {"type": "web_search_result", "url": "https://a.com/", "title": "A", "page_age": None,
+              "encrypted_content": "x"}  # fmt: skip
+    body: dict[str, Any] = {
+        "id": "m", "type": "message", "role": "assistant", "model": "some-model",
+        "content": [
+            {"type": "web_search_tool_result", "tool_use_id": "s", "content": [result, result]}
+        ],
+        "stop_reason": "end_turn", "stop_sequence": None,
+        "usage": {"input_tokens": 5, "output_tokens": 6},
+    }  # fmt: skip
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        sent.append(json.loads(request.content))
+        return httpx2.Response(200, json=body)
+
+    request = replace(REQUEST, search=SearchRequest("web_search_1", "US"))
+    reply = anthropic_provider(handler, monkeypatch).send(request)
+    assert reply.search_hits() == [SearchHit("https://a.com/", "A")]
+    [tool] = sent[0]["tools"]
+    assert (tool["type"], tool["max_uses"]) == ("web_search_1", 1)
+
+
+def test_unused_request_fields_do_not_change_the_key() -> None:
+    """A new optional field must not make every stored call look unsent."""
+    body = {"role": "grade", "model": "some-model", "prompt_version": "v1", "system": "system",
+            "messages": [{"role": "user", "content": "x"}], "max_tokens": 10, "scope": "s",
+    }  # fmt: skip
+    assert request_key(REQUEST, "s") == sha256_hex(json.dumps(body, sort_keys=True))
+    assert request_key(replace(REQUEST, effort="low"), "s") != request_key(REQUEST, "s")

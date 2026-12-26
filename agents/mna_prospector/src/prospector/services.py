@@ -9,8 +9,9 @@ from datetime import date, datetime
 from prospector.config import ResolvedConfig, load_config
 from prospector.db.session import SessionFactory, open_sessions
 from prospector.llm.costs import CostMeter, check_pricing
-from prospector.llm.gateway import CallContext, ModelGateway, SearchHit
-from prospector.llm.provider import AnthropicProvider
+from prospector.llm.gateway import CallContext, ModelGateway
+from prospector.llm.provider import SearchHit
+from prospector.llm.providers import make_provider
 from prospector.reference import ReferenceData, load_reference
 from prospector.settings import ProspectorSettings
 from prospector.sources.documents import DocumentStore
@@ -46,9 +47,8 @@ def open_services(campaign: str, max_cost: float) -> Services:
     review_days = min(config.models.pricing_review_days, settings.pricing_review_days)
     check_pricing(config.models, review_days, utc_now().date())
     sessions = open_sessions(settings.database_url)
-    key = settings.anthropic_api_key
     gateway = ModelGateway(
-        AnthropicProvider(key.get_secret_value() if key else None),
+        make_provider(config.models, settings),
         sessions,
         config.models,
         CostMeter("command", max_cost),

@@ -93,8 +93,12 @@ def _by_key(key: str) -> Select[ModelCall]:
 
 
 def request_key(request: ProviderRequest, scope: str) -> str:
-    """Identify a logical request, so that the same question is only ever paid for once."""
-    body = json.dumps({**asdict(request), "scope": scope}, sort_keys=True, default=str)
+    """Identify a logical request, so that the same question is only ever paid for once.
+
+    Unused fields are left out. Adding an optional one then keeps the keys of stored calls.
+    """
+    used = {name: value for name, value in asdict(request).items() if value not in (None, [])}
+    body = json.dumps({**used, "scope": scope}, sort_keys=True, default=str)
     return sha256_hex(body)
 
 

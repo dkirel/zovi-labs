@@ -129,7 +129,7 @@ class Nodes:
                 reply = self._services.gateway.turn(
                     "investigate",
                     state["messages"],
-                    tool_definitions(),
+                    tool_definitions(web_search=self._config.models.search_tool is not None),
                     self._research_context(state),
                 )
             except BudgetExceededError as error:
