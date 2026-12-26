@@ -30,7 +30,7 @@ It is standalone: do not import from or reference any other repository.
 - ruff for lint and format, pyright for types, pytest for tests, pre-commit hooks.
 - Docker for containers; Docker Compose in `deploy/` for local multi-service runs.
 - GitHub Actions for CI: lint and test on every PR, path-filtered per project.
-- MLflow (via kedro-mlflow) for experiment tracking; LangSmith or Langfuse for agent tracing.
+- MLflow (via kedro-mlflow) for experiment tracking; Langfuse for agent tracing.
 - Common commands live in the root Makefile: `make setup`, `make lint`, `make fmt`, `make test`.
 
 ## Agent folder convention (agents/<name>/)

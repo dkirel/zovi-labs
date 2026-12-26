@@ -7,12 +7,22 @@ from workflows_shared.settings import Settings
 
 def test_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
-    for key in ("ANTHROPIC_API_KEY", "LANGSMITH_API_KEY", "MLFLOW_TRACKING_URI", "DATABASE_URL"):
+    for key in (
+        "ANTHROPIC_API_KEY",
+        "LANGFUSE_PUBLIC_KEY",
+        "LANGFUSE_SECRET_KEY",
+        "LANGFUSE_BASE_URL",
+        "MLFLOW_TRACKING_URI",
+        "DATABASE_URL",
+    ):
         monkeypatch.delenv(key, raising=False)
 
     settings = Settings()
 
     assert settings.anthropic_api_key is None
+    assert settings.langfuse_public_key is None
+    assert settings.langfuse_secret_key is None
+    assert settings.langfuse_base_url == "https://cloud.langfuse.com"
     assert settings.mlflow_tracking_uri == "http://localhost:5000"
     assert settings.log_level == "INFO"
 
