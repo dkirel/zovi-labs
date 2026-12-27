@@ -40,6 +40,18 @@ os.environ["PROSPECTOR_MODEL_PROFILE"] = "anthropic"
 os.environ["PROSPECTOR_WEB_SEARCH"] = "native"
 
 
+@pytest.fixture(autouse=True)
+def no_local_config(
+    request: pytest.FixtureRequest,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Keep the developer's own `conf/local/` files out of offline tests."""
+    if not request.node.get_closest_marker("live"):
+        empty = tmp_path_factory.mktemp("no-local-config")
+        monkeypatch.setattr("prospector.config.LOCAL_CONFIG_DIR", empty)
+
+
 @pytest.fixture
 def chosen_models(monkeypatch: pytest.MonkeyPatch) -> ModelConfig:
     """The model profile and web search that the developer chose, for live tests."""

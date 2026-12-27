@@ -35,6 +35,8 @@ All agents share one `conf/` folder, laid out like Kedro's:
       profile: gemini
   ```
 
+- A file in `local/` has to match one in `base/`, so a mistyped name is an error. New files are only
+  allowed in subfolders that `base/<name>/` also has, such as `campaigns/`.
 - An environment variable overrides both. Its name is next to the setting in the agent's `settings.py`
   or in `shared/src/workflows_shared/settings.py`.
 - Secrets go in the root `.env`, never here.

@@ -115,19 +115,50 @@ def test_local_wins_over_base(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
         "observability: {log_level: ERROR, mlflow_tracking_uri: http://shared}\n",
     )
     write_conf(tmp_path, "base/other/settings.yaml", "other: {a: 1}\n")
-    write_conf(tmp_path, "local/settings.yml", "observability: {log_level: DEBUG}\nother: {a: 2}\n")
+    write_conf(
+        tmp_path, "local/settings.yaml", "observability: {log_level: DEBUG}\nother: {a: 2}\n"
+    )
     settings = Settings()
     assert (settings.log_level, settings.mlflow_tracking_uri) == ("DEBUG", "http://shared")
 
     monkeypatch.setenv("LOG_LEVEL", "WARNING")
     assert Settings().log_level == "WARNING"
 
-    write_conf(tmp_path, "local/settings.yml", "othr: {a: 2}\n")
+    write_conf(tmp_path, "local/settings.yaml", "othr: {a: 2}\n")
     with pytest.raises(SettingsError, match="unknown sections in agents/conf/local: othr"):
         Settings()
-    write_conf(tmp_path, "local/settings.yml", "observability: {log_levle: DEBUG}\n")
+    write_conf(tmp_path, "local/settings.yaml", "observability: {log_levle: DEBUG}\n")
     with pytest.raises(SettingsError, match="unknown settings in agents/conf/local"):
         Settings()
+
+
+@pytest.mark.parametrize(
+    ("name", "allowed"),
+    [
+        ("agent/policy.yaml", True),
+        ("agent/campaigns/mine.yaml", True),
+        (".gitkeep", True),
+        ("setings.yaml", False),
+        ("agent/polcy.yaml", False),
+        ("agent/policy.yml", False),
+        ("agnt/policy.yaml", False),
+        ("agent/campaing/mine.yaml", False),
+    ],
+)
+def test_local_files_need_a_place_in_base(
+    name: str, allowed: bool, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    write_conf(tmp_path, "base/settings.yaml", "observability:\n")
+    write_conf(tmp_path, "base/agent/policy.yaml", "")
+    write_conf(tmp_path, "base/agent/campaigns/v1.yaml", "")
+    write_conf(tmp_path, f"local/{name}", "")
+
+    if allowed:
+        Settings()
+    else:
+        with pytest.raises(SettingsError, match=f"match nothing in agents/conf/base: {name}"):
+            Settings()
 
 
 def test_two_files_cannot_define_the_same_section(

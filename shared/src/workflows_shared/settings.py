@@ -119,10 +119,31 @@ def _read_conf(keys: dict[str, str], conf_dir: Path) -> dict[str, Any]:
     sections = {path.split(".")[0] for path in keys}
     if base is not None and (missing := sorted(sections - base.keys())):
         raise SettingsError(f"missing sections in {base_dir}: {', '.join(missing)}")
+    if base is not None:
+        _refuse_misplaced_files(base_dir, local_dir)
     base, local = base or {}, local or {}
     if other := sorted(map(str, local.keys() - base.keys() - sections)):
         raise SettingsError(f"unknown sections in {local_dir}: {', '.join(other)}")
     return _known_values(base, keys, base_dir) | _known_values(local, keys, local_dir)
+
+
+def _refuse_misplaced_files(base_dir: Path, local_dir: Path) -> None:
+    """A mistyped file or folder name in `local` would be ignored, and git would not show it.
+
+    A file in `local/` or `local/<project>/` changes the same file in `base`. Deeper folders hold
+    collections, such as campaigns, so a file there can be new but its folder cannot.
+    """
+    misplaced = []
+    for file in sorted(local_dir.rglob("*")):
+        path = file.relative_to(local_dir)
+        if file.is_dir() or any(part.startswith(".") for part in path.parts):
+            continue
+        if not (base_dir / (path if len(path.parts) <= 2 else path.parent)).exists():
+            misplaced.append(str(path))
+    if misplaced:
+        raise SettingsError(
+            f"files in {local_dir} that match nothing in {base_dir}: {', '.join(misplaced)}"
+        )
 
 
 def _read_settings_files(folder: Path) -> dict[str, Any] | None:

@@ -14,7 +14,7 @@
 - An environment variable overrides all of these files, under the same names as before.
 - Each setting stays a field of a settings class. `ConfigKey` gives its place in the `settings*.yaml` files, which are read together.
 - A setting left in `.env` is an error that names its new place. Otherwise it would silently win over the files, or be ignored.
-- A typo in the settings is an error, so it does not fall back to a default. `base/` must have every section that the settings class knows, those sections take only known keys, and `local/` takes only sections that `base/` has.
+- A typo in the settings is an error, so it does not fall back to a default. `base/` must have every section that the settings class knows, those sections take only known keys, and `local/` takes only sections that `base/` has. File and folder names in `local/` have to match `base/` too, apart from new files in collections such as `campaigns/`.
 
 ## Consequences
 
