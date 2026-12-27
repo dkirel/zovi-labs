@@ -20,9 +20,8 @@ from workflows_shared.logging import set_log_level
     ],
 )
 def test_expected_problems_are_shown_without_a_traceback(
-    arguments: list[str], message: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    arguments: list[str], message: str, clean_project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("DATABASE_URL", "")
     result = CliRunner().invoke(app, arguments)
     assert result.exit_code == 1
@@ -41,9 +40,8 @@ def test_expected_problems_are_shown_without_a_traceback(
     ],
 )
 def test_a_missing_search_key_stops_a_command_before_it_starts(
-    arguments: list[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    arguments: list[str], clean_project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("DATABASE_URL", "")
     monkeypatch.setenv("TAVILY_API_KEY", "")
     monkeypatch.setenv("PROSPECTOR_WEB_SEARCH", "tavily")
@@ -59,9 +57,8 @@ def test_a_missing_search_key_stops_a_command_before_it_starts(
 
 
 def test_commands_that_never_search_need_no_search_key(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    clean_project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("DATABASE_URL", "")
     monkeypatch.setenv("TAVILY_API_KEY", "")
     monkeypatch.setenv("PROSPECTOR_WEB_SEARCH", "tavily")
@@ -71,6 +68,16 @@ def test_commands_that_never_search_need_no_search_key(
         ["screen", "--max-cost", "1"],
     ):
         assert "DATABASE_URL is not set" in CliRunner().invoke(app, arguments).output
+
+
+def test_commands_refuse_to_run_outside_the_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Defaults alone could pick a paid model that the user has switched away from."""
+    monkeypatch.chdir(tmp_path)
+    result = CliRunner().invoke(app, ["report"])
+    assert result.exit_code == 1
+    assert "run this from inside the project" in result.output
 
 
 def test_the_log_level_setting_reaches_the_loggers(

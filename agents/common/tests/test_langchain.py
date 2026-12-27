@@ -18,6 +18,7 @@ from agents_common.llm.errors import (
 from agents_common.llm.provider import ProviderRequest, Usage
 from agents_common.llm.providers.gemini import GEMINI
 from agents_common.llm.providers.langchain import Integration, LangChainClient
+from agents_common.llm.providers.retrying import RetryingClient
 
 TOOLS = [
     {
@@ -45,11 +46,10 @@ def request(**changes: Any) -> ProviderRequest:
     return ProviderRequest(**(values | changes))
 
 
-def gemini(handler: Handler, monkeypatch: pytest.MonkeyPatch) -> LangChainClient:
-    monkeypatch.setattr("agents_common.llm.providers.langchain.time.sleep", lambda seconds: None)
-    return LangChainClient(
-        GEMINI, "test-key", max_attempts=2, client_args={"transport": httpx2.MockTransport(handler)}
-    )
+def gemini(handler: Handler, sleep: Callable[[float], None] = lambda _: None) -> RetryingClient:
+    transport = httpx2.MockTransport(handler)
+    client = LangChainClient(GEMINI, "test-key", client_args={"transport": transport})
+    return RetryingClient(client, 2, sleep)
 
 
 def answer(*parts: dict[str, Any], reason: str = "STOP") -> httpx2.Response:
@@ -68,16 +68,14 @@ def answer(*parts: dict[str, Any], reason: str = "STOP") -> httpx2.Response:
     )
 
 
-def test_a_structured_reply_is_converted_with_its_usage(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_structured_reply_is_converted_with_its_usage() -> None:
     bodies: list[dict[str, Any]] = []
 
     def handler(sent: httpx2.Request) -> httpx2.Response:
         bodies.append(json.loads(sent.content))
         return answer({"text": '{"value": 1}'})
 
-    reply = gemini(handler, monkeypatch).send(
-        request(output_schema=Answer.model_json_schema(), effort="max")
-    )
+    reply = gemini(handler).send(request(output_schema=Answer.model_json_schema(), effort="max"))
     assert (reply.text(), reply.stop_reason) == ('{"value": 1}', "end_turn")
     assert reply.usage == Usage(input_tokens=6, output_tokens=5, cache_read_tokens=4)
     config = bodies[0]["generationConfig"]
@@ -87,12 +85,12 @@ def test_a_structured_reply_is_converted_with_its_usage(monkeypatch: pytest.Monk
     assert bodies[0]["systemInstruction"]["parts"] == [{"text": "system"}]
 
 
-def test_a_cut_off_reply_is_not_taken_for_a_finished_one(monkeypatch: pytest.MonkeyPatch) -> None:
-    provider = gemini(lambda sent: answer({"text": "{"}, reason="MAX_TOKENS"), monkeypatch)
+def test_a_cut_off_reply_is_not_taken_for_a_finished_one() -> None:
+    provider = gemini(lambda sent: answer({"text": "{"}, reason="MAX_TOKENS"))
     assert provider.send(request()).stop_reason == "max_tokens"
 
 
-def test_tool_calls_survive_storage_with_their_signature(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_tool_calls_survive_storage_with_their_signature() -> None:
     bodies: list[dict[str, Any]] = []
     call = {"functionCall": {"name": "fetch_page", "args": {"url": "u"}}, "thoughtSignature": "c2ln"}  # noqa: E501 # fmt: skip
 
@@ -100,7 +98,7 @@ def test_tool_calls_survive_storage_with_their_signature(monkeypatch: pytest.Mon
         bodies.append(json.loads(sent.content))
         return answer(call) if len(bodies) == 1 else answer({"text": "Done."})
 
-    provider = gemini(handler, monkeypatch)
+    provider = gemini(handler)
     first = provider.send(request(tools=TOOLS))
     [tool_call] = first.tool_calls()
     assert (tool_call["name"], tool_call["input"]) == ("fetch_page", {"url": "u"})
@@ -122,7 +120,7 @@ def test_tool_calls_survive_storage_with_their_signature(monkeypatch: pytest.Mon
     assert (response["name"], response["response"]) == ("fetch_page", {"output": "the page"})
 
 
-def test_a_run_begun_with_another_provider_can_continue(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_run_begun_with_another_provider_can_continue() -> None:
     bodies: list[dict[str, Any]] = []
 
     def handler(sent: httpx2.Request) -> httpx2.Response:
@@ -143,7 +141,7 @@ def test_a_run_begun_with_another_provider_can_continue(monkeypatch: pytest.Monk
             "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "page"}],
         },
     ]
-    assert gemini(handler, monkeypatch).send(request(messages=messages)).text() == "Done."
+    assert gemini(handler).send(request(messages=messages)).text() == "Done."
     assert bodies[0]["contents"][1]["parts"][0]["functionCall"]["name"] == "fetch_page"
 
 
@@ -167,7 +165,7 @@ def error_body(status: int, message: str) -> dict[str, Any]:
     ],
 )
 def test_api_errors_are_sorted_by_what_to_do_next(
-    status: int, message: str, error: type[Exception], sent: int, monkeypatch: pytest.MonkeyPatch
+    status: int, message: str, error: type[Exception], sent: int
 ) -> None:
     calls: list[httpx2.Request] = []
 
@@ -176,7 +174,7 @@ def test_api_errors_are_sorted_by_what_to_do_next(
         return httpx2.Response(status, json=error_body(status, message))
 
     with pytest.raises(error):
-        gemini(handler, monkeypatch).send(request())
+        gemini(handler).send(request())
     assert len(calls) == sent
 
 
@@ -189,7 +187,7 @@ def test_api_errors_are_sorted_by_what_to_do_next(
     ],
 )
 def test_a_lost_connection_is_never_retried(
-    failure: type[httpx2.TransportError], error: type[Exception], monkeypatch: pytest.MonkeyPatch
+    failure: type[httpx2.TransportError], error: type[Exception]
 ) -> None:
     calls: list[httpx2.Request] = []
 
@@ -198,13 +196,13 @@ def test_a_lost_connection_is_never_retried(
         raise failure("lost", request=request)
 
     with pytest.raises(error):
-        gemini(handler, monkeypatch).send(request())
+        gemini(handler).send(request())
     assert len(calls) == 1
 
 
-def test_an_unreadable_reply_may_have_been_billed(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_unreadable_reply_may_have_been_billed() -> None:
     with pytest.raises(ProviderAmbiguousError):
-        gemini(lambda sent: httpx2.Response(200, text="<html>"), monkeypatch).send(request())
+        gemini(lambda sent: httpx2.Response(200, text="<html>")).send(request())
 
 
 def test_a_model_that_cannot_be_opened_is_a_setup_problem() -> None:
@@ -213,13 +211,12 @@ def test_a_model_that_cannot_be_opened_is_a_setup_problem() -> None:
         provider.send(request())
 
 
-def test_the_wait_follows_what_the_api_asks_for(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_wait_follows_what_the_api_asks_for() -> None:
     waits: list[float] = []
     provider = gemini(
         lambda sent: httpx2.Response(429, json=error_body(429, "'retryDelay': '14.5s'")),
-        monkeypatch,
+        waits.append,
     )
-    monkeypatch.setattr("agents_common.llm.providers.langchain.time.sleep", waits.append)
     with pytest.raises(ProviderRejectedError):
         provider.send(request())
     assert waits == [14.5]

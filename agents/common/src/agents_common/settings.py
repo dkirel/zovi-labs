@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
 
 from pydantic import BeforeValidator, SecretStr
 
@@ -24,6 +24,9 @@ class AgentSettings(Settings):
 
     `anthropic_api_key` and the Langfuse settings come from `Settings`.
     """
+
+    # An agent on defaults alone could use another model than the one that was chosen.
+    conf_required: ClassVar[bool] = True
 
     google_api_key: SecretStr | None = None
     tavily_api_key: SecretStr | None = None

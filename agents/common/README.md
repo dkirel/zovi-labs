@@ -18,6 +18,7 @@ It is apart from `shared/` because it brings in the model libraries, which pipel
 | `settings.py` | `AgentSettings`, the base of every agent's settings, with the provider keys |
 | `config.py` | `ConfigFolder`: typed YAML files from `agents/conf/base/<name>/`, with `local/` on top |
 | `db.py` | Sessions, the base for tables in an agent's own schema, and the columns of its call log |
+| `locks.py` | `hold_lock`: locks between the threads and processes that share a database |
 | `migrations.py` | The Alembic environment, called from an agent's `migrations/env.py` |
 | `checkpoints.py` | LangGraph checkpointer: SQLite locally, Postgres when deployed |
 | `web/` | `Fetcher`, which reads pages safely and follows robots.txt, and `parse_page` |

@@ -18,10 +18,11 @@ from prospector.state import Stage
 
 Strength = Literal["strong", "moderate", "weak"]
 
-CONF_DIR = Path(__file__).resolve().parents[3] / "conf"
-DEFAULT_CONFIG_DIR = CONF_DIR / "base" / "mna_prospector"
-# Git-ignored. Its files add to those in `base`, or change some of their values.
-LOCAL_CONFIG_DIR = CONF_DIR / "local" / "mna_prospector"
+
+def config_folder() -> ConfigFolder:
+    """Prospector's part of the conf folder that its settings are read from."""
+    conf = ProspectorSettings.root() / ProspectorSettings.conf_dir
+    return ConfigFolder(conf / "base/mna_prospector", conf / "local/mna_prospector")
 
 
 class RecommendationPolicy(StrictModel):
@@ -244,7 +245,7 @@ def load_config(campaign_name: str, config_dir: Path | None = None) -> ResolvedC
     settings = ProspectorSettings()
     chosen = config_dir or settings.config_dir
     # A folder that is named explicitly is read on its own.
-    folder = ConfigFolder(chosen) if chosen else ConfigFolder(DEFAULT_CONFIG_DIR, LOCAL_CONFIG_DIR)
+    folder = ConfigFolder(chosen) if chosen else config_folder()
 
     campaign = folder.load(CampaignConfig, f"campaigns/{campaign_name}")
     if campaign.name != campaign_name:

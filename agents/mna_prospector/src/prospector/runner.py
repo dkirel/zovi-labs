@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import threading
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -15,6 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from agents_common.llm.errors import BudgetExceededError, ProviderSetupError
+from agents_common.locks import Lock, LockLostError, hold_lock
 from agents_common.utils.urls import normalize_url, registrable_domain
 from prospector.config import ResolvedConfig
 from prospector.db.models import Brand, BrandPlace, Candidate, Run
@@ -31,6 +33,10 @@ logger = get_logger(__name__)
 
 Graph = CompiledStateGraph[Any, Any, Any, Any]
 DEFAULT_CONCURRENCY = 4
+
+
+class RunTakenError(RuntimeError):
+    """Another command is working on this business, or has just finished it."""
 
 
 @dataclass(frozen=True)
@@ -56,9 +62,9 @@ def queue_url(services: Services, url: str, name: str | None = None) -> uuid.UUI
             session.add(brand)
             session.flush()
         candidate = session.scalars(
-            select(Candidate).where(
-                Candidate.campaign_id == campaign.id, Candidate.brand_id == brand.id
-            )
+            select(Candidate)
+            .where(Candidate.campaign_id == campaign.id, Candidate.brand_id == brand.id)
+            .with_for_update()
         ).first()
         if candidate is None:
             candidate = add_candidate(session, campaign.id, brand.id, ["manual"])
@@ -121,8 +127,11 @@ def unfinished_runs(services: Services, include_failed: bool) -> list[uuid.UUID]
 
 
 def start_run(services: Services, candidate_id: uuid.UUID, *, force_brief: bool) -> uuid.UUID:
+    """Open a run for a queued candidate. Only one of several commands gets each of them."""
     with services.sessions.begin() as session:
-        candidate = session.get_one(Candidate, candidate_id)
+        candidate = session.get_one(Candidate, candidate_id, with_for_update=True)
+        if candidate.status != "queued":
+            raise RunTakenError("another command has already started on this business")
         transition(candidate, "investigating")
         run = Run(
             candidate_id=candidate_id,
@@ -135,11 +144,31 @@ def start_run(services: Services, candidate_id: uuid.UUID, *, force_brief: bool)
         return run.id
 
 
-def execute_run(services: Services, graph: Graph, run_id: uuid.UUID) -> RunResult:
+def execute_run(
+    services: Services, graph: Graph, run_id: uuid.UUID, *, retry_failed: bool = False
+) -> RunResult:
     """Run or resume one candidate.
 
-    A spent command budget pauses the run, and other errors are stored on it.
+    A spent command budget pauses the run, and other errors are stored on it. Raises
+    `RunTakenError`, and changes nothing more, if another command has or may have the run.
     """
+    with _claim(services, run_id, retry_failed) as lock:
+        return _execute(services, graph, run_id, lock)
+
+
+@contextmanager
+def _claim(services: Services, run_id: uuid.UUID, retry_failed: bool) -> Iterator[Lock]:
+    """Keep other commands off a run. If this process dies, the run is free again at once."""
+    with hold_lock(services.sessions, f"prospector run {run_id}", wait=False) as lock:
+        if not lock.obtained:
+            raise RunTakenError("another command is working on this business")
+        # The caller may have listed the run before another command finished or failed it.
+        if run_id not in unfinished_runs(services, retry_failed):
+            raise RunTakenError("this run is no longer open, another command has worked on it")
+        yield lock
+
+
+def _execute(services: Services, graph: Graph, run_id: uuid.UUID, lock: Lock) -> RunResult:
     config: RunnableConfig = {
         "configurable": {"thread_id": str(run_id)},
         "recursion_limit": RECURSION_LIMIT,
@@ -153,7 +182,11 @@ def execute_run(services: Services, graph: Graph, run_id: uuid.UUID) -> RunResul
     try:
         # With a checkpoint, `None` continues from it instead of starting again.
         started = bool(graph.get_state(config).values)
-        graph.invoke(None if started else initial, config, durability="sync")
+        for _ in graph.stream(None if started else initial, config, durability="sync"):
+            lock.check()
+    except LockLostError as error:
+        # The run stays as it is, because another command may have it by now.
+        raise RunTakenError(f"{error}; run the command again to continue") from error
     except BudgetExceededError as error:
         if error.budget == "command":
             _close(services, run_id, "paused", "cost limit of the command reached")
@@ -170,10 +203,24 @@ def execute_run(services: Services, graph: Graph, run_id: uuid.UUID) -> RunResul
 
 
 def execute_runs(
-    services: Services, graph: Graph, run_ids: Sequence[uuid.UUID], concurrency: int
+    services: Services,
+    graph: Graph,
+    run_ids: Sequence[uuid.UUID],
+    concurrency: int,
+    *,
+    retry_failed: bool = False,
 ) -> list[RunResult]:
+    """Work on several runs, and leave out those that another command has."""
+
+    def work(run_id: uuid.UUID) -> RunResult | None:
+        try:
+            return execute_run(services, graph, run_id, retry_failed=retry_failed)
+        except RunTakenError as taken:
+            logger.info("skipped run %s: %s", run_id, taken)
+            return None
+
     with ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:
-        return list(pool.map(lambda run_id: execute_run(services, graph, run_id), run_ids))
+        return [result for result in pool.map(work, run_ids) if result is not None]
 
 
 def investigate_queue(
@@ -186,9 +233,8 @@ def investigate_queue(
     retry_failed: bool = False,
 ) -> list[RunResult]:
     """Finish interrupted runs first, then start new ones within the campaign's limit."""
-    results = execute_runs(
-        services, graph, unfinished_runs(services, retry_failed)[:limit], concurrency
-    )
+    unfinished = unfinished_runs(services, retry_failed)[:limit]
+    results = execute_runs(services, graph, unfinished, concurrency, retry_failed=retry_failed)
     room = room_for_new(services, limit - len(results))
     if not room:
         return results
@@ -202,9 +248,12 @@ def investigate_queue(
             meter = services.gateway.meter
             if meter.exhausted or refused.is_set():
                 return None
-            run_id = start_run(services, candidate_id, force_brief=force_brief)
             try:
+                run_id = start_run(services, candidate_id, force_brief=force_brief)
                 return execute_run(services, graph, run_id)
+            except RunTakenError as taken:
+                logger.info("skipped candidate %s: %s", candidate_id, taken)
+                return None
             except ProviderSetupError:
                 refused.set()
                 raise

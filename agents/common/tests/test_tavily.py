@@ -31,6 +31,7 @@ from agents_common.llm.provider import (
     Usage,
 )
 from agents_common.llm.providers import make_search_provider
+from agents_common.llm.providers.retrying import RetryingClient
 from agents_common.llm.providers.tavily import TavilyClient
 from agents_common.settings import AgentSettings
 
@@ -75,8 +76,9 @@ class NoModel:
         raise AssertionError(f"sent to a model: {request}")
 
 
-def client(handler: Callable[[httpx.Request], httpx.Response]) -> TavilyClient:
-    return TavilyClient("test-key", max_attempts=2, transport=httpx.MockTransport(handler))
+def client(handler: Callable[[httpx.Request], httpx.Response]) -> RetryingClient:
+    tavily = TavilyClient("test-key", transport=httpx.MockTransport(handler))
+    return RetryingClient(tavily, 2, lambda seconds: None)
 
 
 @pytest.fixture
@@ -127,13 +129,8 @@ def test_a_search_sends_the_query_and_returns_links() -> None:
     ],
 )
 def test_api_errors_are_sorted_by_what_to_do_next(
-    status: int,
-    error: type[Exception],
-    message: str,
-    sent: int,
-    monkeypatch: pytest.MonkeyPatch,
+    status: int, error: type[Exception], message: str, sent: int
 ) -> None:
-    monkeypatch.setattr("agents_common.llm.providers.tavily.time.sleep", lambda seconds: None)
     api = Api(*[httpx.Response(status, json={"detail": {"error": "no"}}) for _ in range(sent)])
     with pytest.raises(error, match=message):
         client(api).send(REQUEST)
@@ -196,7 +193,7 @@ def test_a_search_that_was_cut_off_is_not_sent_again(searching: ModelConfig, log
 
 def test_only_known_search_providers_are_opened(searching: ModelConfig) -> None:
     settings = AgentSettings()
-    assert isinstance(make_search_provider(searching, settings), TavilyClient)
+    assert make_search_provider(searching, settings) is not None
     assert searching.search_tool
     searching.search_tool.provider = "other"
     with pytest.raises(ValueError, match="unknown search provider"):

@@ -1,4 +1,4 @@
-"""Command line interface. Run it from the repo root, where `.env` and `agents/conf/` are read."""
+"""Command line interface. Run it from anywhere inside the repository."""
 
 from __future__ import annotations
 

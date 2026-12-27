@@ -1,11 +1,13 @@
 """Prospector test policy, including non-skippable CI database tests."""
 
 import os
+import shutil
 import sys
 from pathlib import Path
 
 import pytest
 
+from agents_common.config import ConfigFolder
 from agents_common.testing import (  # noqa: F401  (the fixtures are used by name)
     fail_skipped_postgres_test,
     langfuse,
@@ -13,7 +15,7 @@ from agents_common.testing import (  # noqa: F401  (the fixtures are used by nam
     session_id,
     traced,
 )
-from prospector.config import ModelProfile, load_config
+from prospector.config import ModelProfile, config_folder, load_config
 from prospector.settings import ProspectorSettings
 
 
@@ -42,7 +44,17 @@ def no_local_config(
     """Keep the developer's own `conf/local/` files out of offline tests."""
     if not request.node.get_closest_marker("live"):
         empty = tmp_path_factory.mktemp("no-local-config")
-        monkeypatch.setattr("prospector.config.LOCAL_CONFIG_DIR", empty)
+        monkeypatch.setattr(
+            "prospector.config.config_folder", lambda: ConfigFolder(config_folder().base, empty)
+        )
+
+
+@pytest.fixture
+def clean_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Run in a project with the committed config, and without the developer's `.env`."""
+    shutil.copytree(Path(__file__).parents[2] / "conf/base", tmp_path / "agents/conf/base")
+    monkeypatch.chdir(tmp_path)
+    return tmp_path
 
 
 @pytest.fixture

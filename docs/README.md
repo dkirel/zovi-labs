@@ -20,3 +20,4 @@ Design notes and decisions.
 - [0008: Agent config in agents/conf, secrets in .env](decisions/0008-settings-and-secrets.md)
 - [0009: Langfuse traces the Prospector live tests only](decisions/0009-prospector-live-test-tracing.md)
 - [0010: What agents share is in agents/common](decisions/0010-agents-common-package.md)
+- [0011: One command per run, and costs counted before they are known](decisions/0011-agent-runs-and-call-costs.md)
