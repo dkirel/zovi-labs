@@ -21,7 +21,7 @@ from prospector.db.models import ModelCall
 from prospector.graph import build_graph
 from prospector.llm.costs import CostMeter
 from prospector.llm.gateway import CallContext, ModelGateway
-from prospector.llm.providers import api_key, make_provider
+from prospector.llm.providers import api_key, make_provider, make_search_provider
 from prospector.runner import execute_run, queue_url, start_run
 from prospector.services import Services
 from prospector.settings import ProspectorSettings
@@ -57,6 +57,25 @@ def services(tmp_path: Path, chosen_profile: str, monkeypatch: pytest.MonkeyPatc
         make_services(sessions, fake, web, config=config),
         gateway=ModelGateway(make_provider(models, settings), sessions, models, meter),
     )
+
+
+def test_a_web_search(tmp_path: Path, chosen_profile: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PROSPECTOR_MODEL_PROFILE", chosen_profile)
+    models = load_config("v1", CONFIG_DIR).models
+    settings = ProspectorSettings()
+    if models.search_tool is None:
+        pytest.skip("web search is off in this model profile")
+    searcher = models.search_tool.provider or models.provider
+    if not api_key(searcher, settings):
+        pytest.fail(f"set the API key for {searcher} in .env to run live tests")
+    gateway = ModelGateway(
+        make_provider(models, settings),
+        make_sessions(tmp_path / "app.db"),
+        models,
+        CostMeter("command", MAX_COST_USD),
+        make_search_provider(models, settings),
+    )
+    assert gateway.search("Overture Maps Foundation", "US", CallContext())
 
 
 def test_a_structured_answer(services: Services) -> None:

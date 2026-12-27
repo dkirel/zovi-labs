@@ -11,7 +11,7 @@ from prospector.db.session import SessionFactory, open_sessions
 from prospector.llm.costs import CostMeter, check_pricing
 from prospector.llm.gateway import CallContext, ModelGateway
 from prospector.llm.provider import SearchHit
-from prospector.llm.providers import make_provider
+from prospector.llm.providers import make_provider, make_search_provider
 from prospector.reference import ReferenceData, load_reference
 from prospector.settings import ProspectorSettings
 from prospector.sources.documents import DocumentStore
@@ -52,6 +52,7 @@ def open_services(campaign: str, max_cost: float) -> Services:
         sessions,
         config.models,
         CostMeter("command", max_cost),
+        make_search_provider(config.models, settings),
     )
     fetcher = Fetcher(
         config.sources.fetch, contact=settings.operator_contact, proxy=settings.fetch_proxy

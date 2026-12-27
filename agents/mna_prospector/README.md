@@ -88,14 +88,15 @@ This discovers, screens and investigates, then writes the report to `agents/mna_
 | Profile | Provider | Web search | Use it for |
 |---|---|---|---|
 | `anthropic` (default) | Anthropic SDK | yes | Real research |
-| `gemini` | Gemini, through LangChain | no | Cheap checks that the workflow runs |
+| `gemini` | Gemini, through LangChain | Tavily, investigations only | Demos, and cheap checks that the workflow runs |
 
-To test on Gemini's free tier, create a key in [Google AI Studio](https://aistudio.google.com/apikey), then set `GOOGLE_API_KEY` and `PROSPECTOR_MODEL_PROFILE=gemini`. Run `make test-live`: it sends real requests, but reads only made-up web pages.
+To test on Gemini's free tier, create a key in [Google AI Studio](https://aistudio.google.com/apikey), and one for web search in [Tavily](https://app.tavily.com). Then set `GOOGLE_API_KEY`, `TAVILY_API_KEY` and `PROSPECTOR_MODEL_PROFILE=gemini`. Run `make test-live`: it sends real requests, including one web search, but reads only made-up web pages.
 
 - **Data:** Google may use free-tier content to improve its products, and people may read it. Do not research confidential targets with it.
 - **Quota:** the free tier limits requests per minute and per day. The profile paces requests, and a run that uses up the day's quota pauses. Run the same command again the next day.
 - **Cost:** reported costs use the paid rates, although the free tier charges nothing. `--max-cost` therefore still protects you if billing is on.
-- **Web search:** Google Search grounding needs a billed project, so it is off. `discover` uses map data only, and the investigator starts from the business's own site.
+- **Web search:** Google Search grounding needs a billed project, so [Tavily](https://tavily.com) searches instead, at one credit a search. Tavily receives the search queries, which name the business. When the credits run out, the run pauses. To work without web search, remove `search_tool` from the profile.
+- **Discovery:** `discover` uses map data only, because every page that a search finds costs a Gemini request. Set `discovery: true` under `search_tool` to search there too.
 - **Mixed results:** screening verdicts and claims are stored per campaign, not per model. Use a separate `DATABASE_URL` and `PROSPECTOR_SQLITE_CHECKPOINT_PATH` for test runs, so that they do not end up in real briefs.
 
 To add another provider, follow the steps in `src/prospector/llm/providers/__init__.py`.

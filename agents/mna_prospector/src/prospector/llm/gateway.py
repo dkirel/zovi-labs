@@ -64,8 +64,10 @@ class ModelGateway:
         session_factory: SessionFactory,
         models: ModelConfig,
         meter: CostMeter,
+        search_provider: Provider | None = None,
     ) -> None:
         self._provider = provider
+        self._search_provider = search_provider
         self._log = CallLog(session_factory)
         self._models = models
         self.meter = meter
@@ -137,11 +139,24 @@ class ModelGateway:
 
     def search(self, query: str, country: str, context: CallContext) -> list[SearchHit]:
         """Run one web search and return its links. Nothing here is evidence."""
-        if self._models.search_tool is None:
+        tool = self._models.search_tool
+        if tool is None:
             raise ModelCallError("web search is off in this model profile")
-        if self._models.search_tool.version is None:
+        if tool.version is None:
             raise ModelCallError("the search tool has no version")
-        search = SearchRequest(self._models.search_tool.version, country)
+        search = SearchRequest(tool.version, country)
+        if tool.provider is not None:
+            # No model is involved, so the query is the whole request.
+            request = ProviderRequest(
+                role="search",
+                model=tool.provider,
+                prompt_version="none",
+                system="",
+                messages=[{"role": "user", "content": query}],
+                max_tokens=0,
+                search=search,
+            )
+            return self._execute(request, context, self._search_provider)[0].search_hits()
         messages = [{"role": "user", "content": f"Search query: {query}"}]
         request = self._request("search", load_prompt("search"), messages, search=search)
         return self._execute(request, context)[0].search_hits()
@@ -173,7 +188,10 @@ class ModelGateway:
             search=search,
         )
 
-    def _execute(self, request: ProviderRequest, context: CallContext) -> tuple[ProviderReply, str]:
+    def _execute(
+        self, request: ProviderRequest, context: CallContext, provider: Provider | None = None
+    ) -> tuple[ProviderReply, str]:
+        """Send a request to the model provider, or to `provider` if one is given."""
         key = request_key(request, context.scope)
         with self._key_lock(key):
             stored = self._log.reply(key)
@@ -184,7 +202,7 @@ class ModelGateway:
                 self._log.begin(key, request, context.run_id, context.stage)
                 started = time.monotonic()
                 try:
-                    reply = self._provider.send(request)
+                    reply = (provider or self._provider).send(request)
                 except (ProviderRejectedError, ProviderSetupError) as error:
                     self._log.mark(key, "failed", str(error))
                     raise

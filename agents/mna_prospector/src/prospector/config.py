@@ -202,8 +202,17 @@ class ModelPrice(StrictModel):
     max_prompt_tokens: int | None = Field(default=None, ge=1)
 
 
-class SearchToolPrice(StrictModel):
+class SearchToolConfig(StrictModel):
+    """How to search the web, and what a search costs."""
+
+    # A name from `prospector.llm.providers.SEARCH_PROVIDERS`. Without one, the model provider
+    # searches with its own tool.
+    provider: NonEmptyStr | None = None
+    # The version of the model provider's tool, or the search depth of a search provider.
     version: str | None = None
+    # Whether `discover` searches too. Each page it finds costs a model call, which a low daily
+    # quota may not allow. The investigator can always search.
+    discovery: bool = True
     price_usd_per_request: float | None = Field(default=None, ge=0)
     as_of: date | None = None
     source_url: NonEmptyStr
@@ -220,7 +229,7 @@ class ModelConfig(ConfigFile):
     max_output_tokens: dict[str, int] = Field(default_factory=dict)
     prices: dict[str, ModelPrice]
     # Without a search tool, web search is off.
-    search_tool: SearchToolPrice | None = None
+    search_tool: SearchToolConfig | None = None
     # Paces calls to each model, for accounts with a low quota.
     requests_per_minute: float | None = Field(default=None, gt=0)
 

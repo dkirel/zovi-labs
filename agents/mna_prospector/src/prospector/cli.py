@@ -111,11 +111,20 @@ def check(campaign: CampaignOption = "v1") -> None:
     typer.echo(f"Config: ok ({config.focus.name}, {config.geography.name})")
     typer.echo("Prices: ok\nDatabase: ok\nReference data: ok")
     provider = config.models.provider
-    key = "set" if api_key(provider, settings) else "not set in .env"
-    typer.echo(f"Models: {settings.model_profile}, API key for {provider}: {key}")
-    if config.models.search_tool is None:
+    typer.echo(f"Models: {settings.model_profile}, {_key_state(provider, settings)}")
+    tool = config.models.search_tool
+    if tool is None:
         typer.echo("Web search: off in this model profile")
+    else:
+        searcher = tool.provider or provider
+        scope = "discovery and investigations" if tool.discovery else "investigations only"
+        typer.echo(f"Web search: {searcher}, for {scope}, {_key_state(searcher, settings)}")
     typer.echo(f"Operator contact: {settings.operator_contact or 'not set'}")
+
+
+def _key_state(provider: str, settings: ProspectorSettings) -> str:
+    state = "set" if api_key(provider, settings) else "not set in .env"
+    return f"API key for {provider}: {state}"
 
 
 @app.command()
@@ -151,7 +160,7 @@ def _discover(services: Services, overture_path: str | None, paid: bool) -> None
     for name, count in report.matching.items():
         typer.echo(f"Matching, {name}: {count}")
     if report.web_search_off:
-        typer.echo("Web search is off in this model profile, so only map data was used.")
+        typer.echo("This model profile does not search during discovery: only map data was used.")
     typer.echo(f"New brands: {report.brands_created}, new candidates: {report.candidates_created}")
     _echo_spend(services, report.stopped_early)
 

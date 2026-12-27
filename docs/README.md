@@ -15,3 +15,5 @@ Design notes and decisions.
 - [0003: Prospector milestone boundaries and data isolation](decisions/0003-prospector-milestone-boundaries.md)
 - [0004: Prospector end-to-end test version](decisions/0004-prospector-end-to-end-test-version.md)
 - [0005: Prospector reference data is derived, not committed](decisions/0005-prospector-reference-data.md)
+- [0006: Prospector model providers](decisions/0006-prospector-model-providers.md)
+- [0007: Prospector search providers](decisions/0007-prospector-search-providers.md)

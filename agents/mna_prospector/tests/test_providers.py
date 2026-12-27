@@ -9,7 +9,13 @@ import pytest
 from prospector.config import ModelConfig, load_config
 from prospector.llm.errors import ProviderSetupError
 from prospector.llm.provider import ProviderReply, ProviderRequest
-from prospector.llm.providers import PROVIDERS, api_key, make_provider
+from prospector.llm.providers import (
+    PROVIDERS,
+    SEARCH_PROVIDERS,
+    api_key,
+    make_provider,
+    make_search_provider,
+)
 from prospector.llm.providers.anthropic import AnthropicClient
 from prospector.llm.providers.pacing import PacedClient
 from prospector.settings import ProspectorSettings
@@ -30,9 +36,11 @@ def test_every_profile_can_be_opened_and_covers_every_role(
 ) -> None:
     models = load_models(profile, monkeypatch)
     make_provider(models, ProspectorSettings())
+    make_search_provider(models, ProspectorSettings())
     prompts = CONFIG_DIR.parent / "src/prospector/prompts"
     roles = {path.stem for path in prompts.glob("*.md")}
-    assert set(models.roles) == (roles if models.search_tool else roles - {"search"})
+    model_searches = models.search_tool is not None and models.search_tool.provider is None
+    assert set(models.roles) == (roles if model_searches else roles - {"search"})
     assert set(models.roles.values()) <= set(models.prices)
 
 
@@ -48,7 +56,7 @@ def test_the_profile_setting_picks_the_provider(monkeypatch: pytest.MonkeyPatch)
 
 
 def test_every_provider_has_a_key_setting(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name, spec in PROVIDERS.items():
+    for name, spec in (PROVIDERS | SEARCH_PROVIDERS).items():
         monkeypatch.setenv(spec.key_setting.upper(), f"{name}-key")
         assert api_key(name, ProspectorSettings()) == f"{name}-key"
 

@@ -104,6 +104,10 @@ def price_of(models: ModelConfig, model: str) -> ModelPrice:
 
 
 def usage_cost(models: ModelConfig, model: str, usage: Usage) -> float:
+    search_price = (models.search_tool and models.search_tool.price_usd_per_request) or 0
+    searches = usage.web_search_requests * search_price
+    if _is_search_provider(models, model):
+        return searches
     price = price_of(models, model)
     tokens = (
         usage.input_tokens * (price.input_usd_per_million or 0)
@@ -111,12 +115,18 @@ def usage_cost(models: ModelConfig, model: str, usage: Usage) -> float:
         + usage.cache_read_tokens * (price.cache_read_usd_per_million or 0)
         + usage.cache_write_tokens * (price.cache_write_usd_per_million or 0)
     )
-    search_price = (models.search_tool and models.search_tool.price_usd_per_request) or 0
-    return tokens / 1_000_000 + usage.web_search_requests * search_price
+    return tokens / 1_000_000 + searches
+
+
+def _is_search_provider(models: ModelConfig, model: str) -> bool:
+    """Whether a call goes to a search provider, which charges per search and not for tokens."""
+    return models.search_tool is not None and models.search_tool.provider == model
 
 
 def worst_case_cost(models: ModelConfig, request: ProviderRequest) -> float:
     """Upper estimate of the cost: uncached input plus the longest allowed output."""
+    if _is_search_provider(models, request.model):
+        return usage_cost(models, request.model, Usage(web_search_requests=1))
     body = json.dumps([request.system, request.messages, request.tools, request.output_schema])
     tokens = len(body) // CHARS_PER_TOKEN
     longest = price_of(models, request.model).max_prompt_tokens

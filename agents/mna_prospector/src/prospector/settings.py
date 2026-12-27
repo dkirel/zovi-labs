@@ -23,6 +23,7 @@ class ProspectorSettings(Settings):
         default="anthropic", min_length=1, validation_alias="PROSPECTOR_MODEL_PROFILE"
     )
     google_api_key: SecretStr | None = None
+    tavily_api_key: SecretStr | None = None
     checkpointer: Literal["sqlite", "postgres"] = Field(
         default="sqlite", validation_alias="PROSPECTOR_CHECKPOINTER"
     )

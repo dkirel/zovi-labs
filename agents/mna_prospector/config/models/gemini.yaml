@@ -4,8 +4,15 @@ provider: gemini
 pricing_review_days: 90
 # Free-tier limits differ per project and change without notice: https://aistudio.google.com/rate-limit
 requests_per_minute: 10
-# No `search_tool`: the free tier has no Google Search grounding for this model, so web search is
-# off. Discovery uses map data only, and the investigator works from the business's own links.
+# The free tier has no Google Search grounding for this model, so Tavily searches instead.
+search_tool:
+  provider: tavily
+  version: basic      # search depth: one credit a search, against two for `advanced`
+  discovery: false    # each page found would use up some of Gemini's daily quota
+  # The pay-as-you-go rate, although the monthly free credits charge nothing.
+  price_usd_per_request: 0.008
+  as_of: 2026-12-27
+  source_url: https://docs.tavily.com/documentation/api-credits
 roles:
   extract: gemini-3.5-flash-lite
   screen: gemini-3.5-flash-lite
