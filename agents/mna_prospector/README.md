@@ -40,7 +40,7 @@ Run everything from inside the repository. `make` needs its root.
 1. `make setup`
 2. `cp .env.example .env`, then set `DATABASE_URL` and the key of your model provider: `ANTHROPIC_API_KEY`, or see [Switch models](#switch-models). Web search needs `TAVILY_API_KEY`, or another choice under [Web search](#web-search). For the local database below, use `postgresql://user:password@localhost:5432/zovi`.
 3. `docker compose -f deploy/docker-compose.yml up -d postgres`
-4. `make prospector-migrate`
+4. `make migrate`
 5. `uv run prospector sync` fetches the reference data described below. It is free and takes a few minutes the first time.
 6. `uv run prospector check` confirms the config, prices, database and key without spending anything.
 

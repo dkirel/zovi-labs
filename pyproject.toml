@@ -2,13 +2,14 @@
 # it only ties the projects together and holds shared dev tooling and config.
 
 [tool.uv.workspace]
-# Only list members that exist. To add a project:
+# To add a project:
 #   - Kedro pipelines:  already a member ("pipelines" is one Kedro project; add families inside it)
-#   - LangGraph agent:  "agents/<name>"
-#   - App:              "apps/<name>"
+#   - LangGraph agent:  already a member, like every folder in "agents/" but "agents/conf"
+#   - App:              add "apps/<name>" to `members`, once it exists
 # Each member needs its own pyproject.toml. Then run `make setup` and add a
 # path filter for it in .github/workflows/ci.yml.
-members = ["shared", "pipelines", "agents/common", "agents/mna_prospector"]
+members = ["shared", "pipelines", "agents/*"]
+exclude = ["agents/conf"]
 
 [dependency-groups]
 dev = [
@@ -27,6 +28,8 @@ default-groups = ["dev"]
 line-length = 100
 target-version = "py311"
 extend-exclude = ["**/data", "**/mlruns"]
+# Where isort finds this repo's own packages. An app's `src` folder has to be added.
+src = ["shared/src", "pipelines/src", "agents/*/src"]
 
 [tool.ruff.lint]
 select = [
@@ -43,9 +46,6 @@ select = [
 [tool.ruff.lint.pep8-naming]
 # ML convention: feature matrices are `X` (also used by the Nixtla APIs as `X_df`, `X_future`).
 extend-ignore-names = ["X", "X_*"]
-
-[tool.ruff.lint.isort]
-known-first-party = ["workflows_shared", "agents_common", "ml_pipelines", "prospector"]
 
 # ---------------------------------------------------------------- pyright
 [tool.pyright]

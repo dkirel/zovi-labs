@@ -20,7 +20,7 @@ A configurable, evidence-driven acquisition research system. It finds exceptiona
 ```
 make setup && make lint && make test                  # required before calling any task done
 docker compose -f deploy/docker-compose.yml up -d postgres
-make prospector-migrate
+make migrate
 uv run prospector sync                                # reference data, free
 uv run pytest agents/mna_prospector
 uv run prospector --help

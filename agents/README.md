@@ -56,10 +56,9 @@ All agents share one `conf/` folder, laid out like Kedro's:
 1. Create `agents/<name>/` with its own `pyproject.toml` (Python 3.11+, code in `src/<package>/`,
    depending on `langgraph` and `agents_common` via
    `[tool.uv.sources] agents_common = { workspace = true }`).
-2. Register it in the root `pyproject.toml` under `[tool.uv.workspace].members`
-   (e.g. `"agents/<name>"`), add the package to `known-first-party`, then run `make setup`.
-3. Add a README (what it does, how to run it, how to test it) and a CI path filter
-   in `.github/workflows/ci.yml` that includes `agents/common/**`.
+2. Run `make setup`. The root `pyproject.toml` already covers every folder in `agents/`.
+3. Add a README (what it does, how to run it, how to test it) and a path filter for the
+   `test-agent` job in `.github/workflows/ci.yml`. The comment there shows the entry.
 4. Put its config in `conf/base/<name>/`, and its settings in a subclass of
    `agents_common.settings.AgentSettings`.
 5. Set up model calls, the call log and tracing as described in

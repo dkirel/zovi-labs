@@ -68,7 +68,7 @@ Targets are starting assumptions. Report actual counts, not only percentages, be
 | Concern | Choice |
 |---|---|
 | Language and packaging | Python 3.11+, a member of the root uv workspace, sharing the root `uv.lock` |
-| Quality checks | The root `ruff`, `pyright` and `pytest` config. Add `prospector` to isort's `known-first-party`. No separate linter, type checker or lockfile |
+| Quality checks | The root `ruff`, `pyright` and `pytest` config. No separate linter, type checker or lockfile |
 | Orchestration | LangGraph. SQLite checkpointer locally, Postgres when deployed, chosen by a setting |
 | Settings and logging | `workflows_shared` (`Settings`, `get_logger`). Subclass `Settings` for Prospector-only values |
 | Models | Anthropic Python SDK by default, other providers through LangChain chat models. Chosen by a setting, and called only through `agents_common.llm` |
@@ -221,14 +221,14 @@ Keep these minimal and call them out in the pull request:
 
 | File | Change | When |
 |---|---|---|
-| Root `pyproject.toml`, `uv.lock` | Workspace member, `known-first-party` | M0 |
-| `.github/workflows/ci.yml` | Path filter, a `test-prospector` job, and **that job added to `ci-ok.needs`** so failures block merging | M0, M5 |
+| Root `pyproject.toml`, `uv.lock` | Nothing by hand: `agents/*` covers this folder, and `uv lock` updates the lockfile | M0 |
+| `.github/workflows/ci.yml` | A path filter for the `test-agent` job, which `ci-ok` needs. The review app needs a job of its own, **added to `ci-ok.needs`** | M0, M5 |
 | `deploy/docker-compose.yml` | Enable the commented-out Postgres service and volume; bind it to localhost | M0 |
 | `.env.example` | Prospector secrets, with placeholders only | M0 |
 | `agents/conf/` | All Prospector config, in `base/mna_prospector/` | M0 |
 | `agents/common/` | Whatever is not specific to Prospector | Any |
 | `.dockerignore` | `agents/mna_prospector/data` | M0 |
-| Root `Makefile` | `prospector-migrate` in M0; `test-live`; `prospector-review` in M5 | M0, M5 |
+| Root `Makefile` | `migrate` in M0; `test-live`; `prospector-review` in M5 | M0, M5 |
 | `agents/README.md`, `docs/decisions/` | List the agent; one decision record per major choice, using the next free number | M0, M5 |
 
 Do not change `pipelines/`. Do not move code into `shared/` until a second project needs it. Code that any agent would need goes in `agents/common/` (decision 0010).

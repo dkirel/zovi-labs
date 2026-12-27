@@ -1,4 +1,4 @@
-.PHONY: setup lint fmt test test-live prospector-migrate forecast-daily forecast-m5 forecast-monthly forecast-tourism forecast-food-demand
+.PHONY: setup lint fmt test test-live migrate forecast-daily forecast-m5 forecast-monthly forecast-tourism forecast-food-demand
 
 PIPELINES := pipelines
 AGENT ?= mna_prospector
@@ -34,8 +34,8 @@ test: ## Run all offline tests
 test-live: ## Send real requests to the models chosen in settings.yaml (AGENT=mna_prospector)
 	uv run pytest agents/$(AGENT) -m live -v
 
-prospector-migrate: ## Upgrade the Prospector application schema to the latest revision
-	uv run alembic -c agents/mna_prospector/alembic.ini upgrade head
+migrate: ## Upgrade an agent's database schema to the latest revision (AGENT=mna_prospector)
+	uv run alembic -c agents/$(AGENT)/alembic.ini upgrade head
 
 forecast-daily: ## Synthetic daily data (USE_FEATURES=false: univariate; SKIP_PREP=true: reuse raw data)
 	$(KEDRO_RUN) --params "dataset=synthetic,frequency=daily,use_features=$(USE_FEATURES),$(RUN_FLAGS)"

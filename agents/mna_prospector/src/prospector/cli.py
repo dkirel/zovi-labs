@@ -74,7 +74,7 @@ def _friendly_errors() -> Iterator[None]:
     except SQLAlchemyError as error:
         detail = str(getattr(error, "orig", None) or error).splitlines()[0]
         typer.echo(
-            f"Database error: {detail}\nCheck DATABASE_URL and run `make prospector-migrate`.",
+            f"Database error: {detail}\nCheck DATABASE_URL and run `make migrate`.",
             err=True,
         )
         raise typer.Exit(1) from None
