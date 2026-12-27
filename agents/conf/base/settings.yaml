@@ -1,7 +1,7 @@
 # Settings shared by every agent. How this folder works: agents/README.md.
 observability:
   log_level: INFO
-  # Not used yet.
-  langfuse_base_url: https://cloud.langfuse.com
+  # The region or server that the Langfuse keys belong to. EU: https://cloud.langfuse.com
+  langfuse_base_url: https://us.cloud.langfuse.com
   # Not used yet. Kedro pipelines have their own in pipelines/conf/base/mlflow.yml.
   mlflow_tracking_uri: http://localhost:5000

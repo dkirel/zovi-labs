@@ -47,7 +47,7 @@ class Settings(BaseSettings):
     database_url: str | None = None
 
     langfuse_base_url: Annotated[str, ConfigKey("observability.langfuse_base_url")] = (
-        "https://cloud.langfuse.com"
+        "https://us.cloud.langfuse.com"
     )
     mlflow_tracking_uri: Annotated[str, ConfigKey("observability.mlflow_tracking_uri")] = (
         "http://localhost:5000"
