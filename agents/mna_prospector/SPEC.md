@@ -79,7 +79,7 @@ Targets are starting assumptions. Report actual counts, not only percentages, be
 | Review UI | A separate app, `apps/prospector-review/`: FastAPI, Jinja2, HTMX (no JavaScript build step) |
 | CLI | Typer, command name `prospector` |
 | Local environment | The Postgres service in `deploy/docker-compose.yml` |
-| Tracing | Langfuse, for the live tests only, whose pages are made up. Off by default for real research because traces include fetched page text. The `model_calls` table is the cost record |
+| Tracing | Langfuse, for the live tests only. The pages they read are made up, and the one real web search has a fixed, harmless query. Off by default for real research because traces include fetched page text. The `model_calls` table is the cost record |
 
 Application data uses Postgres even locally. Only the LangGraph checkpointer switches between SQLite and Postgres. Accept the plain `postgresql://` form of `DATABASE_URL` and select the `psycopg` 3 driver in code.
 

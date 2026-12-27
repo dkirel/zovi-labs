@@ -73,11 +73,15 @@ def traced(
         yield lambda provider, models: provider
         return
     name = request.node.name
+    failures = request.session.testsfailed
     with (
         propagate_attributes(session_id=session_id, trace_name=name),
-        langfuse.start_as_current_observation(name=name),
+        langfuse.start_as_current_observation(name=name) as test,
     ):
         yield lambda provider, models: TracedProvider(provider, models, langfuse)
+        # Pytest does not raise a test's failure here, but it has counted it by now.
+        if request.session.testsfailed > failures:
+            test.update(level="ERROR", status_message="the test failed")
         _tell(request, f"Trace: {langfuse.get_trace_url()}")
 
 

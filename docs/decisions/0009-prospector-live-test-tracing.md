@@ -7,7 +7,7 @@
 ## Decision
 
 - `TracedProvider` in `prospector/llm/tracing.py` wraps any `Provider` and records each request as a Langfuse generation, with its tokens and the cost from our own price list. The gateway does not know about it.
-- Only the live tests use it. Their pages are made up, so no page text about a real business leaves the machine. Commands such as `prospector run` are not traced.
+- Only the live tests use it. The pages they read are made up, so no page text about a real business leaves the machine. The one exception to made-up content is `test_a_web_search`: it sends a fixed query about the Overture Maps Foundation to the real web, and its results are traced. Commands such as `prospector run` are not traced.
 - Tracing is on when `.env` has Langfuse keys, and off without them. Keys that do not work fail the live tests before anything is paid for, because the SDK would only log the problem.
 - We do not use Langfuse's LangChain callback. It would miss calls through the Anthropic SDK and Tavily.
 
