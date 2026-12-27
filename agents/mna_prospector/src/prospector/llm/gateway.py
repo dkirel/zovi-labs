@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, TypeVar
@@ -137,14 +137,22 @@ class ModelGateway:
         request = self._request(role, load_prompt(role), messages, tools=tools)
         return self._execute(request, context)[0]
 
-    def search(self, query: str, country: str, context: CallContext) -> list[SearchHit]:
-        """Run one web search and return its links. Nothing here is evidence."""
+    def search(
+        self,
+        query: str,
+        country: str,
+        context: CallContext,
+        exclude_domains: Sequence[str] = (),
+    ) -> list[SearchHit]:
+        """Run one web search and return its links. Nothing here is evidence.
+
+        Not every search tool can leave out `exclude_domains`, so results may still include them.
+        """
         tool = self._models.search_tool
         if tool is None:
             raise ModelCallError("web search is off in this model profile")
         if tool.version is None:
             raise ModelCallError("the search tool has no version")
-        search = SearchRequest(tool.version, country)
         if tool.provider is not None:
             # No model is involved, so the query is the whole request.
             request = ProviderRequest(
@@ -154,9 +162,12 @@ class ModelGateway:
                 system="",
                 messages=[{"role": "user", "content": query}],
                 max_tokens=0,
-                search=search,
+                search=SearchRequest(
+                    tool.version, tool.country_names.get(country), list(exclude_domains)
+                ),
             )
             return self._execute(request, context, self._search_provider)[0].search_hits()
+        search = SearchRequest(tool.version, country)
         messages = [{"role": "user", "content": f"Search query: {query}"}]
         request = self._request("search", load_prompt("search"), messages, search=search)
         return self._execute(request, context)[0].search_hits()

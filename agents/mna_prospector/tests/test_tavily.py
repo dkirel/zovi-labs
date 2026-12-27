@@ -1,4 +1,4 @@
-"""Web search through Tavily, for model providers that cannot search."""
+"""Web search through Tavily, whichever model provider is used."""
 
 from __future__ import annotations
 
@@ -10,7 +10,8 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from prospector_world import FIXTURE_CONFIG, dining_world, make_services, make_sessions
+from langgraph.checkpoint.sqlite import SqliteSaver
+from prospector_world import FIXTURE_CONFIG, GOOD, dining_world, make_services, make_sessions
 from sqlalchemy import select
 
 import prospector.llm.providers.tavily as tavily_module
@@ -18,6 +19,7 @@ from prospector.config import ResolvedConfig, SearchToolConfig, load_config
 from prospector.db.models import ModelCall
 from prospector.discovery.report import DiscoveryReport
 from prospector.discovery.search import discover_leads
+from prospector.graph import build_graph
 from prospector.llm.costs import CostMeter
 from prospector.llm.errors import (
     BudgetExceededError,
@@ -30,11 +32,12 @@ from prospector.llm.gateway import CallContext, ModelGateway
 from prospector.llm.provider import ProviderRequest, SearchHit, SearchRequest, Usage
 from prospector.llm.providers import make_search_provider
 from prospector.llm.providers.tavily import TavilyClient
+from prospector.runner import execute_run, queue_url, start_run
 from prospector.settings import ProspectorSettings
 
 REQUEST = ProviderRequest(
     "search", "tavily", "none", "", [{"role": "user", "content": "tacos Austin"}], 0,
-    search=SearchRequest("basic", "US"),
+    search=SearchRequest("basic", None),
 )  # fmt: skip
 RESULTS = {
     "results": [
@@ -74,7 +77,11 @@ def client(handler: Callable[[httpx.Request], httpx.Response]) -> TavilyClient:
 def config() -> ResolvedConfig:
     config = load_config("diners", FIXTURE_CONFIG)
     config.models.search_tool = SearchToolConfig(
-        provider="tavily", version="basic", price_usd_per_request=PRICE, source_url="x"
+        provider="tavily",
+        version="basic",
+        country_names={"US": "united states"},
+        price_usd_per_request=PRICE,
+        source_url="x",
     )
     # A search provider needs no model for the search role.
     del config.models.roles["search"]
@@ -99,6 +106,7 @@ def test_a_search_sends_the_query_and_returns_links() -> None:
     assert sent.headers["Authorization"] == "Bearer test-key"
     body = json.loads(sent.content)
     assert (body["query"], body["search_depth"]) == ("tacos Austin", "basic")
+    assert not {"country", "exclude_domains"} & set(body)
     # Without this, results carry no dates.
     assert body["include_published_date"] is True
 
@@ -183,8 +191,7 @@ def test_a_search_that_was_cut_off_is_not_sent_again(
 
 
 def test_discovery_can_be_left_out_of_web_search(config: ResolvedConfig, tmp_path: Path) -> None:
-    assert config.models.search_tool
-    config.models.search_tool.discovery = False
+    config.models.search_in_discovery = False
     config.sources.fetch.blocked_domains = ["yelp.com"]
     provider, web = dining_world()
     services = make_services(make_sessions(tmp_path / "services.db"), provider, web, config=config)
@@ -197,6 +204,9 @@ def test_discovery_can_be_left_out_of_web_search(config: ResolvedConfig, tmp_pat
     # The investigator can still search, and blocked sites are dropped from its results.
     hits = services.search("tacos Austin", CallContext())
     assert [hit.url for hit in hits] == ["https://a.com/"]
+    # They are also left out by Tavily, so that they do not take up results.
+    body = json.loads(api.sent[0].content)
+    assert (body["country"], body["exclude_domains"]) == ("united states", ["yelp.com"])
 
 
 def test_only_known_search_providers_are_opened(config: ResolvedConfig) -> None:
@@ -208,3 +218,25 @@ def test_only_known_search_providers_are_opened(config: ResolvedConfig) -> None:
         make_search_provider(config.models, settings)
     config.models.search_tool = None
     assert make_search_provider(config.models, settings) is None
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_the_investigator_only_gets_the_tool_when_search_is_on(
+    on: bool, config: ResolvedConfig, tmp_path: Path
+) -> None:
+    if not on:
+        config.models.search_tool = None
+    provider, web = dining_world()
+    services = make_services(make_sessions(tmp_path / "app.db"), provider, web, config=config)
+    with SqliteSaver.from_conn_string(str(tmp_path / "graph.db")) as saver:
+        run_id = start_run(services, queue_url(services, GOOD, "Lunas Tacos"), force_brief=False)
+        assert execute_run(services, build_graph(services, saver), run_id).status == "recommended"
+    offered = [
+        {tool["name"] for tool in request.tools}
+        for request in provider.requests
+        if request.role == "investigate"
+    ]
+    assert offered
+    assert all(("web_search" in names) == on for names in offered)
+    # No other step gets tools.
+    assert not any(r.tools for r in provider.requests if r.role != "investigate")

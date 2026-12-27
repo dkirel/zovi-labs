@@ -12,9 +12,9 @@ To add a provider that LangChain supports:
 5. Add a profile to `config/models/`, with a model for each role and their prices.
 6. Run `make test-live` with `PROSPECTOR_MODEL_PROFILE` set to that profile.
 
-A search provider only runs web searches, for models that cannot. To add one, write a client like
-`tavily.py`, add its key as above, add it to `SEARCH_PROVIDERS`, and name it in a profile's
-`search_tool`.
+A search provider only runs web searches, and works with every model provider. To add one, write a
+client like `tavily.py`, add its key as above, add it to `SEARCH_PROVIDERS`, and add a file to
+`config/search/`. `PROSPECTOR_WEB_SEARCH` picks the file.
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from prospector.config import ModelConfig
+from prospector.llm.errors import ProviderSetupError
 from prospector.llm.provider import Provider
 from prospector.llm.providers.anthropic import AnthropicClient
 from prospector.llm.providers.gemini import GEMINI
@@ -66,10 +67,7 @@ def make_provider(models: ModelConfig, settings: ProspectorSettings) -> Provider
     """The client that the model profile asks for."""
     spec = _spec(models.provider)
     if models.search_tool and models.search_tool.provider is None and not spec.can_search:
-        raise ValueError(
-            f"provider {models.provider!r} cannot search: remove `search_tool`, or set its "
-            f"`provider` to one of {sorted(SEARCH_PROVIDERS)}"
-        )
+        raise ValueError(f"provider {models.provider!r} cannot search: remove `search_tool`")
     provider = spec.open(api_key(models.provider, settings))
     if models.requests_per_minute:
         provider = PacedClient(provider, models.requests_per_minute)
@@ -84,6 +82,16 @@ def make_search_provider(models: ModelConfig, settings: ProspectorSettings) -> P
     if name not in SEARCH_PROVIDERS:
         raise ValueError(f"unknown search provider {name!r}; use one of {sorted(SEARCH_PROVIDERS)}")
     return SEARCH_PROVIDERS[name].open(api_key(name, settings))
+
+
+def require_search_key(models: ModelConfig, settings: ProspectorSettings) -> None:
+    """Refuse to start work that would stop at its first web search."""
+    name = models.search_tool.provider if models.search_tool else None
+    if name is not None and api_key(name, settings) is None:
+        variable = SEARCH_PROVIDERS[name].key_setting.upper()
+        raise ProviderSetupError(
+            f"no API key for web search: set {variable} in .env, or PROSPECTOR_WEB_SEARCH=off"
+        )
 
 
 def _spec(provider: str) -> ProviderSpec:

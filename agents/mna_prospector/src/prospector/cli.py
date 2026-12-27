@@ -18,7 +18,7 @@ from prospector.discovery.run import discover as run_discovery
 from prospector.graph import build_graph, open_checkpointer
 from prospector.llm.call_log import SHORT_KEY, allow_retry, waiting_calls
 from prospector.llm.errors import BudgetExceededError, PricingError
-from prospector.llm.providers import api_key
+from prospector.llm.providers import api_key, require_search_key
 from prospector.reference import sync_reference
 from prospector.report.build import build_report
 from prospector.report.models import LeadReport
@@ -114,12 +114,20 @@ def check(campaign: CampaignOption = "v1") -> None:
     typer.echo(f"Models: {settings.model_profile}, {_key_state(provider, settings)}")
     tool = config.models.search_tool
     if tool is None:
-        typer.echo("Web search: off in this model profile")
+        typer.echo("Web search: off")
     else:
         searcher = tool.provider or provider
-        scope = "discovery and investigations" if tool.discovery else "investigations only"
+        scope = (
+            "discovery and investigations"
+            if config.models.search_in_discovery
+            else "investigations only"
+        )
         typer.echo(f"Web search: {searcher}, for {scope}, {_key_state(searcher, settings)}")
     typer.echo(f"Operator contact: {settings.operator_contact or 'not set'}")
+
+
+def _require_search_key(campaign: str) -> None:
+    require_search_key(load_config(campaign).models, ProspectorSettings())
 
 
 def _key_state(provider: str, settings: ProspectorSettings) -> str:
@@ -142,6 +150,8 @@ def discover(
     ] = True,
 ) -> None:
     """Find businesses from Overture Maps and web search, and group them into brands."""
+    if paid and load_config(campaign).models.search_in_discovery:
+        _require_search_key(campaign)
     _discover(open_services(campaign, max_cost), overture_path, paid)
 
 
@@ -160,7 +170,7 @@ def _discover(services: Services, overture_path: str | None, paid: bool) -> None
     for name, count in report.matching.items():
         typer.echo(f"Matching, {name}: {count}")
     if report.web_search_off:
-        typer.echo("This model profile does not search during discovery: only map data was used.")
+        typer.echo("Discovery did not search the web in this setup: only map data was used.")
     typer.echo(f"New brands: {report.brands_created}, new candidates: {report.candidates_created}")
     _echo_spend(services, report.stopped_early)
 
@@ -202,6 +212,8 @@ def run(
     """Investigate queued businesses. Interrupted runs continue where they stopped."""
     if max_cost is None and not dry_run:
         raise ValueError("--max-cost is required for paid runs")
+    if not dry_run:
+        _require_search_key(campaign)
     services = open_services(campaign, max_cost or 0.01)
     if dry_run:
         _dry_run(services, limit, retry_failed)
@@ -260,6 +272,7 @@ def run_one(
     ] = False,
 ) -> None:
     """Research one business from its website and write the report."""
+    _require_search_key(campaign)
     services = open_services(campaign, max_cost)
     candidate_id = queue_url(services, url, name)
     with services.sessions() as session:
@@ -285,6 +298,7 @@ def prospect(
     force_brief: ForceBriefOption = False,
 ) -> None:
     """Do everything: discover, screen, investigate and write the lead report."""
+    _require_search_key(campaign)
     _sync(campaign, overture_path, refresh=False)
     services = open_services(campaign, max_cost)
     _discover(services, overture_path, paid=True)

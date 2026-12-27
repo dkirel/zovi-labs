@@ -435,7 +435,7 @@ Commands that need the data stop and ask for `prospector sync` when it is missin
 | SEC Form D data sets | Private capital raises | Quarterly ZIP files. For any request to sec.gov, use a truthful, configurable `User-Agent` containing an operator contact (email or URL) and stay under 10 requests per second. Do not invent a contact value; make the setting required before SEC requests are enabled. |
 | Company websites | Offer, locations, pricing, team, technology | Main source for the investigator. |
 
-Web search is part of the provider interface (`ProviderRequest.search`), with the Anthropic web search tool as the first implementation. A profile can name a separate search provider instead (`search_tool.provider`), such as Tavily for models that cannot search. A profile without `search_tool` runs without web search.
+Web search is part of the provider interface (`ProviderRequest.search`), with the Anthropic web search tool as the first implementation. `PROSPECTOR_WEB_SEARCH` picks who searches, whichever model is used: a search provider from `config/search/` (Tavily, the default), `native` for the model provider's own tool, or `off`. When it is off, the investigator is not given the `web_search` tool.
 
 ### Fetching rules
 

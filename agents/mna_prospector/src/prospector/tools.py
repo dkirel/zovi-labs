@@ -267,7 +267,8 @@ class Tool:
 TOOLS: dict[str, Tool] = {
     "web_search": Tool(
         WebSearchInput,
-        "Search the web. Returns titles and links only. A result is a lead, not evidence.",
+        "Search the web. Returns titles and links only. A result is a lead, not evidence. Name the "
+        "city or state in the query, because other businesses elsewhere can share the name.",
         Toolbox._web_search,
         is_research=True,
     ),

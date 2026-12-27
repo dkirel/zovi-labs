@@ -205,17 +205,22 @@ class ModelPrice(StrictModel):
 class SearchToolConfig(StrictModel):
     """How to search the web, and what a search costs."""
 
-    # A name from `prospector.llm.providers.SEARCH_PROVIDERS`. Without one, the model provider
-    # searches with its own tool.
+    # A name from `prospector.llm.providers.SEARCH_PROVIDERS`, in the files of `config/search/`.
+    # Without one, the model provider searches with its own tool.
     provider: NonEmptyStr | None = None
     # The version of the model provider's tool, or the search depth of a search provider.
     version: str | None = None
-    # Whether `discover` searches too. Each page it finds costs a model call, which a low daily
-    # quota may not allow. The investigator can always search.
-    discovery: bool = True
+    # What a search provider calls each country code. A country that is not listed is not favoured.
+    country_names: dict[str, str] = Field(default_factory=dict)
     price_usd_per_request: float | None = Field(default=None, ge=0)
     as_of: date | None = None
     source_url: NonEmptyStr
+
+
+class SearchConfig(ConfigFile):
+    """A search provider that works with every model profile."""
+
+    search_tool: SearchToolConfig
 
 
 class ModelConfig(ConfigFile):
@@ -228,8 +233,12 @@ class ModelConfig(ConfigFile):
     efforts: dict[str, Effort] = Field(default_factory=dict)
     max_output_tokens: dict[str, int] = Field(default_factory=dict)
     prices: dict[str, ModelPrice]
-    # Without a search tool, web search is off.
+    # In a profile, the model provider's own search. `load_config` replaces it with the search that
+    # `PROSPECTOR_WEB_SEARCH` picks, or with None when web search is off.
     search_tool: SearchToolConfig | None = None
+    # Whether `discover` searches too. Each page it finds costs a model call, which a low daily
+    # quota may not allow.
+    search_in_discovery: bool = True
     # Paces calls to each model, for accounts with a low quota.
     requests_per_minute: float | None = Field(default=None, gt=0)
 
@@ -302,7 +311,7 @@ def load_config(campaign_name: str, config_dir: Path | None = None) -> ResolvedC
     """Load and validate one campaign and its referenced configuration files.
 
     The returned policy is the effective one, with any focus overrides applied. The model profile
-    comes from `PROSPECTOR_MODEL_PROFILE`.
+    comes from `PROSPECTOR_MODEL_PROFILE`, and its search tool from `PROSPECTOR_WEB_SEARCH`.
     """
     settings = ProspectorSettings()
     root = config_dir or settings.config_dir or DEFAULT_CONFIG_DIR
@@ -316,12 +325,24 @@ def load_config(campaign_name: str, config_dir: Path | None = None) -> ResolvedC
             f"campaign file name {campaign_name!r} does not match configured name {campaign.name!r}"
         )
     focus = load(FocusConfig, f"focuses/{campaign.focus}")
+    models = load(ModelConfig, f"models/{settings.model_profile}")
+    if settings.web_search == "off":
+        search_tool = None
+    elif settings.web_search == "native":
+        search_tool = models.search_tool
+        if search_tool is None:
+            raise ValueError(
+                f"model profile {settings.model_profile!r} has no web search of its own: "
+                "set PROSPECTOR_WEB_SEARCH to tavily or off"
+            )
+    else:
+        search_tool = load(SearchConfig, f"search/{settings.web_search}").search_tool
     files: dict[str, Any] = {
         "campaign": campaign,
         "focus": focus,
         "geography": load(GeographyConfig, f"geographies/{campaign.geography}"),
         "policy": _effective_policy(focus, load(PolicyConfig, "policy")),
-        "models": load(ModelConfig, f"models/{settings.model_profile}"),
+        "models": models.model_copy(update={"search_tool": search_tool}),
         "sources": load(SourcesConfig, "sources"),
     }
     canonical = {name: file.model_dump(mode="json") for name, file in files.items()}

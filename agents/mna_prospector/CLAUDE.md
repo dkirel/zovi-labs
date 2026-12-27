@@ -54,6 +54,7 @@ Tests must never use the network or paid APIs. The one exception is `tests/test_
 
 - Focus, geography, policy, models and sources live in `config/`. A focus may tighten policy, never loosen it.
 - `PROSPECTOR_MODEL_PROFILE` picks the model profile in `config/models/`. Only `llm/providers/` may import a model library, and only its registry lists providers. Its docstring has the steps to add one.
+- `PROSPECTOR_WEB_SEARCH` picks who searches the web, independently of the model: a file in `config/search/`, `native` or `off`.
 - Prompts live in `src/prospector/prompts/` with a version header. Bump the version on any change.
 - Type everything. Use pydantic models at every boundary.
 - Prefer small pure functions. Keep database and network access at the edges.

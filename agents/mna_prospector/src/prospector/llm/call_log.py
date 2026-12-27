@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from dataclasses import asdict
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import Select, select
@@ -97,9 +98,15 @@ def request_key(request: ProviderRequest, scope: str) -> str:
 
     Unused fields are left out. Adding an optional one then keeps the keys of stored calls.
     """
-    used = {name: value for name, value in asdict(request).items() if value not in (None, [])}
+    used = _without_unused(asdict(request))
+    if request.search:
+        used["search"] = _without_unused(used["search"])
     body = json.dumps({**used, "scope": scope}, sort_keys=True, default=str)
     return sha256_hex(body)
+
+
+def _without_unused(fields: dict[str, Any]) -> dict[str, Any]:
+    return {name: value for name, value in fields.items() if value not in (None, [])}
 
 
 def waiting_calls(session: Session) -> Sequence[ModelCall]:

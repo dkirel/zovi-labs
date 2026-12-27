@@ -1,6 +1,7 @@
 version: 1
 provider: anthropic
 pricing_review_days: 90
+# Used when PROSPECTOR_WEB_SEARCH=native.
 search_tool:
   version: web_search_20260318
   price_usd_per_request: 0.01

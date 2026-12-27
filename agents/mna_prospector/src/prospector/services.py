@@ -35,8 +35,8 @@ class Services:
 
     def search(self, query: str, context: CallContext) -> list[SearchHit]:
         """Search the web in the campaign's country, without the sites that may not be read."""
-        hits = self.gateway.search(query, self.config.geography.country, context)
         blocked = self.config.sources.fetch.blocked_domains
+        hits = self.gateway.search(query, self.config.geography.country, context, blocked)
         return [hit for hit in hits if not url_matches(hit.url, blocked)]
 
 

@@ -1,4 +1,4 @@
-"""Web search through Tavily, for model providers without a search tool of their own."""
+"""Web search through Tavily, whichever model provider is used."""
 
 from __future__ import annotations
 
@@ -12,8 +12,7 @@ from prospector.llm.provider import SEARCH_RESULTS, ProviderReply, ProviderReque
 
 URL = "https://api.tavily.com/search"
 TIMEOUT_SECONDS = 60
-# The number of results does not change the price. Blocked sites are dropped later, so ask for a few
-# more than are needed.
+# The number of results does not change the price.
 MAX_RESULTS = 10
 _BAD_KEY_STATUS = frozenset({401, 403})
 # The plan's monthly credits, and the spending limit of a pay-as-you-go account.
@@ -38,15 +37,17 @@ class TavilyClient:
             raise ProviderSetupError("no API key for web search; set TAVILY_API_KEY in .env")
         if request.search is None:
             raise ValueError("Tavily only runs web searches")
-        # `request.search.country` is not sent: Tavily takes country names, not codes.
-        response = self._post(
-            {
-                "query": request.messages[0]["content"],
-                "search_depth": request.search.tool_version,
-                "max_results": MAX_RESULTS,
-                "include_published_date": True,
-            }
-        )
+        body: dict[str, Any] = {
+            "query": request.messages[0]["content"],
+            "search_depth": request.search.tool_version,
+            "max_results": MAX_RESULTS,
+            "include_published_date": True,
+        }
+        if request.search.country:
+            body["country"] = request.search.country
+        if request.search.exclude_domains:
+            body["exclude_domains"] = request.search.exclude_domains
+        response = self._post(body)
         try:
             hits = [
                 {
@@ -81,8 +82,8 @@ class TavilyClient:
                 raise ProviderSetupError(f"Tavily refused the API key ({status})")
             if status in _USED_UP_STATUS:
                 raise ProviderSetupError(
-                    "Tavily's search credits are used up; wait for them to renew, or remove "
-                    "`search_tool` from the model profile to continue without web search"
+                    "Tavily's search credits are used up; wait for them to renew, or set "
+                    "PROSPECTOR_WEB_SEARCH=off to continue without web search"
                 )
             busy = status == 429 or status >= 500
             if not busy or attempt == self._max_attempts:
