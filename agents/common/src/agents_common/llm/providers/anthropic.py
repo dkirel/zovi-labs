@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import time
 from typing import Any, cast
 
 import anthropic
 
 from agents_common.llm.errors import (
     ProviderAmbiguousError,
+    ProviderBusyError,
     ProviderRejectedError,
     ProviderSetupError,
 )
@@ -31,11 +31,9 @@ _SETUP_STATUS = frozenset({401, 402, 403, 404})
 class AnthropicClient:
     """Messages API adapter."""
 
-    def __init__(self, api_key: str | None = None, max_attempts: int = 5) -> None:
-        # The SDK also retries timeouts, which could pay for the same request twice. Retrying is
-        # done here instead, and only when the API has answered that it did not run the request.
+    def __init__(self, api_key: str | None = None) -> None:
+        # `RetryingClient` does the retrying.
         self._client = anthropic.Anthropic(api_key=api_key, max_retries=0)
-        self._max_attempts = max_attempts
 
     def send(self, request: ProviderRequest) -> ProviderReply:
         output_config: dict[str, Any] = {}
@@ -78,32 +76,27 @@ class AnthropicClient:
         )
 
     def _create(self, arguments: dict[str, Any]) -> anthropic.types.Message:
-        for attempt in range(1, self._max_attempts + 1):
-            try:
-                return self._client.messages.create(**arguments)
-            except TypeError as error:
-                # The SDK raises this when it finds no credentials at all.
-                if "authentication" not in str(error):
-                    raise
+        try:
+            return self._client.messages.create(**arguments)
+        except TypeError as error:
+            # The SDK raises this when it finds no credentials at all.
+            if "authentication" not in str(error):
+                raise
+            raise ProviderSetupError(
+                "no Anthropic credentials; set ANTHROPIC_API_KEY in .env"
+            ) from error
+        except anthropic.APIStatusError as error:
+            if error.status_code in _SETUP_STATUS or "credit balance" in error.message:
                 raise ProviderSetupError(
-                    "no Anthropic credentials; set ANTHROPIC_API_KEY in .env"
+                    f"the Anthropic API refused this account: {error.message}"
                 ) from error
-            except anthropic.APIStatusError as error:
-                if error.status_code in _SETUP_STATUS or "credit balance" in error.message:
-                    raise ProviderSetupError(
-                        f"the Anthropic API refused this account: {error.message}"
-                    ) from error
-                busy = error.status_code == 429 or error.status_code >= 500
-                if not busy or attempt == self._max_attempts:
-                    raise ProviderRejectedError(
-                        f"API error {error.status_code}: {error.message}"
-                    ) from error
-                time.sleep(min(2**attempt, 30))
-            except anthropic.APIConnectionError as error:
-                if type(error.__cause__).__name__ in ("ConnectError", "ConnectTimeout"):
-                    raise ProviderRejectedError("could not connect to the API") from error
-                raise ProviderAmbiguousError("connection lost while waiting for the API") from error
-        raise AssertionError("unreachable")
+            busy = error.status_code == 429 or error.status_code >= 500
+            kind = ProviderBusyError if busy else ProviderRejectedError
+            raise kind(f"API error {error.status_code}: {error.message}") from error
+        except anthropic.APIConnectionError as error:
+            if type(error.__cause__).__name__ in ("ConnectError", "ConnectTimeout"):
+                raise ProviderRejectedError("could not connect to the API") from error
+            raise ProviderAmbiguousError("connection lost while waiting for the API") from error
 
 
 def _strict_tool(tool: dict[str, Any]) -> dict[str, Any]:

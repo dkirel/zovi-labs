@@ -26,7 +26,7 @@ uv run pytest agents/mna_prospector
 uv run prospector --help
 ```
 
-Run everything from the repo root, where `.env` and `agents/conf/` are read.
+Commands find `.env` and `agents/conf/` from any folder in the repo. `make` needs its root.
 
 ## Rules that must never break
 

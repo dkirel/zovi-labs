@@ -49,7 +49,7 @@ All agents share one `conf/` folder, laid out like Kedro's:
   or in `shared/src/workflows_shared/settings.py`.
 - Secrets go in the root `.env`, never here.
 - Every agent's `settings*.yaml` files are read together, so give each agent its own top-level key.
-- Run commands from the repo root. Relative paths start there.
+- Commands work from any folder in the repo. Relative paths in settings start at its root.
 
 ## Adding an agent
 

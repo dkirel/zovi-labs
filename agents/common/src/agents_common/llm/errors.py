@@ -15,6 +15,14 @@ class ProviderRejectedError(ModelCallError):
     """The provider definitely did not run the request, so it is safe to send again."""
 
 
+class ProviderBusyError(ProviderRejectedError):
+    """The provider was too busy to run the request, and asks to wait `retry_after` seconds."""
+
+    def __init__(self, message: str, retry_after: float = 0) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
 class ProviderSetupError(RuntimeError):
     """The key, account, model name or daily quota stops every other call as well.
 

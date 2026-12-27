@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import threading
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import date
 from typing import Any
@@ -26,6 +28,7 @@ from agents_common.llm.errors import (
     ModelCallError,
     PricingError,
     ProviderAmbiguousError,
+    ProviderBusyError,
     ProviderRejectedError,
     ProviderSetupError,
 )
@@ -38,6 +41,8 @@ from agents_common.llm.provider import (
     Usage,
 )
 from agents_common.llm.providers.anthropic import AnthropicClient
+from agents_common.llm.providers.pacing import PacedClient
+from agents_common.llm.providers.retrying import RetryingClient
 from agents_common.utils.text import sha256_hex
 
 
@@ -48,14 +53,14 @@ class Answer(BaseModel):
 class Provider:
     """Plays back a list of replies and errors."""
 
-    def __init__(self, *steps: str | Exception) -> None:
+    def __init__(self, *steps: str | BaseException) -> None:
         self.steps = list(steps)
         self.requests: list[ProviderRequest] = []
 
     def send(self, request: ProviderRequest) -> ProviderReply:
         self.requests.append(request)
         step = self.steps.pop(0)
-        if isinstance(step, Exception):
+        if isinstance(step, BaseException):
             raise step
         usage = Usage(input_tokens=1_000_000, output_tokens=1_000_000)
         return ProviderReply([{"type": "text", "text": step}], "end_turn", usage)
@@ -140,15 +145,61 @@ def test_possibly_billed_calls_wait_for_the_operator(models: ModelConfig, log: C
     assert gateway.meter.spent_usd > 0
 
 
+@pytest.mark.parametrize("cut_off", [ProviderAmbiguousError("lost"), KeyboardInterrupt()])
+def test_a_resumed_run_counts_what_a_cut_off_call_may_have_cost(
+    cut_off: BaseException, models: ModelConfig, log: CallLog
+) -> None:
+    run_id = uuid4()
+    provider = Provider(cut_off, '{"value": 1}')
+    gateway = ModelGateway(provider, log, PROMPTS, models, CostMeter("command", 100))
+    context = CallContext(run_id=run_id)
+    with pytest.raises((IndeterminateCallError, KeyboardInterrupt)):
+        gateway.structured("grade", "question", Answer, context)
+    lost = log.spent(run_id)
+    assert lost > 0
+
+    # Sending it again is paid for on top.
+    [waiting] = log.waiting()
+    log.allow_retry(waiting.request_key)
+    gateway.structured("grade", "question", Answer, context)
+    price = models.prices[models.roles["grade"]]
+    answer = (price.input_usd_per_million or 0) + (price.output_usd_per_million or 0)
+    assert log.spent(run_id) == pytest.approx(lost + answer)
+
+
+def test_two_commands_with_the_same_call_pay_for_it_once(models: ModelConfig, log: CallLog) -> None:
+    sent, answer = threading.Event(), threading.Event()
+
+    class Slow(Provider):
+        def send(self, request: ProviderRequest) -> ProviderReply:
+            sent.set()
+            assert answer.wait(5)
+            return super().send(request)
+
+    # Two gateways share nothing but the database.
+    first, second = (
+        ModelGateway(provider, log, PROMPTS, models, CostMeter("command", 100))
+        for provider in (Slow('{"value": 1}'), Provider())
+    )
+    with ThreadPoolExecutor() as pool:
+        one = pool.submit(ask, first)
+        assert sent.wait(5)
+        two = pool.submit(ask, second)
+        answer.set()
+        assert one.result().value == two.result().value == 1
+    assert log.waiting() == []
+
+
 @pytest.mark.parametrize("error", [ProviderRejectedError("busy"), ProviderSetupError("key")])
 def test_calls_that_never_ran_can_be_sent_again(
     error: Exception, models: ModelConfig, log: CallLog
 ) -> None:
     provider = Provider(error, '{"value": 3}')
     gateway = ModelGateway(provider, log, PROMPTS, models, CostMeter("command", 100))
+    run_id = uuid4()
     with pytest.raises(type(error)):
-        ask(gateway)
-    assert gateway.meter.spent_usd == 0
+        gateway.structured("grade", "question", Answer, CallContext(run_id=run_id))
+    assert gateway.meter.spent_usd == log.spent(run_id) == 0
     assert ask(gateway).value == 3
 
 
@@ -188,14 +239,11 @@ def test_old_or_missing_prices_stop_paid_work(models: ModelConfig) -> None:
         check_pricing(models, 30, date(2026, 11, 15))
 
 
-def anthropic_provider(
-    handler: Callable[[httpx2.Request], httpx2.Response], monkeypatch: pytest.MonkeyPatch
-) -> AnthropicClient:
-    monkeypatch.setattr("agents_common.llm.providers.anthropic.time.sleep", lambda seconds: None)
-    provider = AnthropicClient("test-key", max_attempts=2)
+def anthropic_provider(handler: Callable[[httpx2.Request], httpx2.Response]) -> RetryingClient:
+    provider = AnthropicClient("test-key")
     client = httpx2.Client(transport=httpx2.MockTransport(handler))
     provider._client = provider._client.with_options(http_client=client)
-    return provider
+    return RetryingClient(provider, 2, lambda seconds: None)
 
 
 REQUEST = ProviderRequest("grade", "some-model", "v1", "system", [{"role": "user", "content": "x"}], 10)  # noqa: E501 # fmt: skip
@@ -212,7 +260,7 @@ REQUEST = ProviderRequest("grade", "some-model", "v1", "system", [{"role": "user
     ],
 )
 def test_api_errors_are_sorted_by_what_to_do_next(
-    status: int, error: type[Exception], sent: int, monkeypatch: pytest.MonkeyPatch
+    status: int, error: type[Exception], sent: int
 ) -> None:
     calls: list[httpx2.Request] = []
 
@@ -221,11 +269,30 @@ def test_api_errors_are_sorted_by_what_to_do_next(
         return httpx2.Response(status, json={"type": "error", "error": {"message": "no"}})
 
     with pytest.raises(error):
-        anthropic_provider(handler, monkeypatch).send(REQUEST)
+        anthropic_provider(handler).send(REQUEST)
     assert len(calls) == sent
 
 
-def test_a_timeout_is_never_retried(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_retries_count_against_the_quota() -> None:
+    class Busy:
+        def send(self, request: ProviderRequest) -> ProviderReply:
+            raise ProviderBusyError("busy")
+
+    class Paced(PacedClient):
+        sent = 0
+
+        def send(self, request: ProviderRequest) -> ProviderReply:
+            self.sent += 1
+            return super().send(request)
+
+    waits: list[float] = []
+    paced = Paced(Busy(), 60_000)
+    with pytest.raises(ProviderBusyError):
+        RetryingClient(paced, 4, waits.append).send(REQUEST)
+    assert (paced.sent, waits) == (4, [2, 4, 8])
+
+
+def test_a_timeout_is_never_retried() -> None:
     calls: list[httpx2.Request] = []
 
     def handler(request: httpx2.Request) -> httpx2.Response:
@@ -233,11 +300,11 @@ def test_a_timeout_is_never_retried(monkeypatch: pytest.MonkeyPatch) -> None:
         raise httpx2.ReadTimeout("slow", request=request)
 
     with pytest.raises(ProviderAmbiguousError):
-        anthropic_provider(handler, monkeypatch).send(REQUEST)
+        anthropic_provider(handler).send(REQUEST)
     assert len(calls) == 1
 
 
-def test_a_reply_is_converted_with_its_usage(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_reply_is_converted_with_its_usage() -> None:
     body: dict[str, Any] = {
         "id": "m", "type": "message", "role": "assistant", "model": "some-model",
         "content": [{"type": "text", "text": "hi"}], "stop_reason": "end_turn",
@@ -245,13 +312,13 @@ def test_a_reply_is_converted_with_its_usage(monkeypatch: pytest.MonkeyPatch) ->
         "usage": {"input_tokens": 5, "output_tokens": 6, "cache_read_input_tokens": 7,
                   "server_tool_use": {"web_search_requests": 1, "web_fetch_requests": 0}},
     }  # fmt: skip
-    provider = anthropic_provider(lambda request: httpx2.Response(200, json=body), monkeypatch)
+    provider = anthropic_provider(lambda request: httpx2.Response(200, json=body))
     reply = provider.send(REQUEST)
     assert reply.text() == "hi"
     assert reply.usage == Usage(5, 6, 7, 0, 1)
 
 
-def test_a_web_search_returns_plain_links(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_web_search_returns_plain_links() -> None:
     sent: list[dict[str, Any]] = []
     result = {"type": "web_search_result", "url": "https://a.com/", "title": "A", "page_age": None,
               "encrypted_content": "x"}  # fmt: skip
@@ -269,7 +336,7 @@ def test_a_web_search_returns_plain_links(monkeypatch: pytest.MonkeyPatch) -> No
         return httpx2.Response(200, json=body)
 
     request = replace(REQUEST, search=SearchRequest("web_search_1", "US"))
-    reply = anthropic_provider(handler, monkeypatch).send(request)
+    reply = anthropic_provider(handler).send(request)
     assert reply.search_hits() == [SearchHit("https://a.com/", "A")]
     [tool] = sent[0]["tools"]
     assert (tool["type"], tool["max_uses"]) == ("web_search_1", 1)

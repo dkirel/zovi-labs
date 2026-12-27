@@ -2,12 +2,16 @@
 
 A stored reply is reused when the same request comes round again. A call that was cut off waits
 until an operator allows it to be sent again, because it may have been billed.
+
+The cost of a call starts as the most it can be, and is corrected once it is known. What a call that
+was cut off may have cost then still counts against the limits of a resumed run.
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from contextlib import AbstractContextManager
 from dataclasses import asdict
 from typing import Any
 from uuid import UUID
@@ -18,6 +22,7 @@ from sqlalchemy.orm import Session
 from agents_common.db import ModelCallRecord, SessionFactory
 from agents_common.llm.errors import WaitingCallError
 from agents_common.llm.provider import ProviderReply, ProviderRequest, Usage
+from agents_common.locks import hold_lock
 from agents_common.utils.text import sha256_hex
 
 SHORT_KEY = 12
@@ -36,6 +41,13 @@ class CallLog:
         self._sessions = sessions
         self._table = table
         self._retry_command = retry_command
+
+    def exclusive(self, key: str) -> AbstractContextManager[bool]:
+        """Wait until nobody else, in this process or another, is sending this call.
+
+        Hold it around `reply` and everything after. A pending call was then really cut off.
+        """
+        return hold_lock(self._sessions, f"{self._table.__name__}:{key}")
 
     def reply(self, key: str) -> ProviderReply | None:
         with self._sessions() as session:
@@ -61,13 +73,20 @@ class CallLog:
         )
 
     def begin(
-        self, key: str, request: ProviderRequest, run_id: UUID | None, stage: str | None
+        self,
+        key: str,
+        request: ProviderRequest,
+        run_id: UUID | None,
+        stage: str | None,
+        reserved: float,
     ) -> None:
+        """Write the call down before it is sent, at the most that it can cost."""
         with self._sessions.begin() as session:
             row = session.scalars(self._by_key(key)).first()
             if row is None:
                 row = self._table()
                 row.request_key = key
+                row.cost_usd = 0.0
                 session.add(row)
             row.run_id = run_id
             row.stage = stage
@@ -77,8 +96,11 @@ class CallLog:
             row.status = "pending"
             # If this attempt is cut off, an older answer must not be taken for its reply.
             row.response_json = None
+            row.cost_usd += reserved
 
-    def complete(self, key: str, reply: ProviderReply, cost: float, latency_ms: int) -> None:
+    def complete(
+        self, key: str, reply: ProviderReply, cost: float, latency_ms: int, reserved: float
+    ) -> None:
         """Store the reply. Cost and tokens add up, since a repeated request is paid for again."""
         with self._sessions.begin() as session:
             row = session.scalars(self._by_key(key)).one()
@@ -86,9 +108,17 @@ class CallLog:
             row.error = None
             row.response_json = {"content": reply.content, "stop_reason": reply.stop_reason}
             row.latency_ms = latency_ms
-            row.cost_usd += cost
+            row.cost_usd += cost - reserved
             for name, count in asdict(reply.usage).items():
                 setattr(row, name, getattr(row, name) + count)
+
+    def reject(self, key: str, error: str, reserved: float) -> None:
+        """The provider did not run the call, so it cost nothing."""
+        with self._sessions.begin() as session:
+            row = session.scalars(self._by_key(key)).one()
+            row.status = "failed"
+            row.error = error
+            row.cost_usd -= reserved
 
     def mark(self, key: str, status: str, error: str | None = None) -> None:
         with self._sessions.begin() as session:

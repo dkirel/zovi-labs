@@ -742,7 +742,7 @@ It binds to localhost and has no authentication in v1. State that in the README.
 - `--dry-run` prints the number of brands and an estimated cost.
 - Report spend by outcome, so money spent on rejected brands is visible.
 - Wrap fetched text in clearly delimited blocks labelled as untrusted. The investigator has no tool that can send, post, buy or modify anything outside the local database.
-- Keep secrets in the root `.env`, update the root `.env.example`, and never log secrets. Other settings go in `agents/conf/`. Both are read from the current directory, so run commands from the repo root.
+- Keep secrets in the root `.env`, update the root `.env.example`, and never log secrets. Other settings go in `agents/conf/`. Both are found from any folder in the repo.
 
 ---
 

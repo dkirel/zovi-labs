@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from prospector_world import BASE_CONFIG
 
 from agents_common.llm.errors import ProviderSetupError
 from agents_common.llm.provider import ProviderReply, ProviderRequest
@@ -18,11 +19,12 @@ from agents_common.llm.providers import (
 )
 from agents_common.llm.providers.anthropic import AnthropicClient
 from agents_common.llm.providers.pacing import PacedClient
+from agents_common.llm.providers.retrying import RetryingClient
 from agents_common.llm.providers.tavily import TavilyClient
-from prospector.config import DEFAULT_CONFIG_DIR, ModelProfile, load_config
+from prospector.config import ModelProfile, load_config
 from prospector.settings import ProspectorSettings
 
-CONFIG_DIR = DEFAULT_CONFIG_DIR
+CONFIG_DIR = BASE_CONFIG
 PROFILES = sorted(path.stem for path in (CONFIG_DIR / "models").glob("*.yaml"))
 REQUEST = ProviderRequest("grade", "m", "v1", "system", [{"role": "user", "content": "x"}], 10)
 
@@ -53,9 +55,12 @@ def test_the_profile_setting_picks_the_provider(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setenv("GOOGLE_API_KEY", "")
     settings = ProspectorSettings()
     claude = make_provider(load_models("anthropic", monkeypatch), settings)
-    assert isinstance(claude, AnthropicClient)
+    assert isinstance(claude, RetryingClient)
+    assert isinstance(claude._provider, AnthropicClient)
     gemini = make_provider(load_models("gemini", monkeypatch), settings)
-    assert isinstance(gemini, PacedClient)
+    # Retries go through the pacing, and not around it.
+    assert isinstance(gemini, RetryingClient)
+    assert isinstance(gemini._provider, PacedClient)
     with pytest.raises(ProviderSetupError, match="no API key"):
         gemini.send(REQUEST)
 
@@ -81,7 +86,9 @@ def test_tavily_works_with_every_profile(profile: str, monkeypatch: pytest.Monke
     models = load_models(profile, monkeypatch, "tavily")
     assert models.search_tool and models.search_tool.provider == "tavily"
     make_provider(models, ProspectorSettings())
-    assert isinstance(make_search_provider(models, ProspectorSettings()), TavilyClient)
+    searcher = make_search_provider(models, ProspectorSettings())
+    assert isinstance(searcher, RetryingClient)
+    assert isinstance(searcher._provider, TavilyClient)
     with pytest.raises(ProviderSetupError, match="TAVILY_API_KEY"):
         require_search_key(models, ProspectorSettings())
     monkeypatch.setenv("TAVILY_API_KEY", "key")
@@ -108,8 +115,7 @@ def test_native_search_needs_a_provider_that_has_it(monkeypatch: pytest.MonkeyPa
         load_models("gemini", monkeypatch, "other")
 
 
-def test_tavily_is_the_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(tmp_path)
+def test_tavily_is_the_default(clean_project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("PROSPECTOR_WEB_SEARCH")
     assert ProspectorSettings().web_search == "tavily"
 

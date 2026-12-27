@@ -35,7 +35,7 @@ Pages that need JavaScript to show their text are not rendered, so some modern s
 
 ## Setup
 
-Run everything from the repository root.
+Run everything from inside the repository. `make` needs its root.
 
 1. `make setup`
 2. `cp .env.example .env`, then set `DATABASE_URL` and the key of your model provider: `ANTHROPIC_API_KEY`, or see [Switch models](#switch-models). Web search needs `TAVILY_API_KEY`, or another choice under [Web search](#web-search). For the local database below, use `postgresql://user:password@localhost:5432/zovi`.
@@ -81,6 +81,8 @@ This discovers, screens and investigates, then writes the report to `agents/mna_
 - `--max-cost` is a hard limit for the command. A business also has its own limit, $2.50 by default (`conf/base/mna_prospector/policy.yaml`).
 - When the limit is reached, run the same command again to continue. Finished model calls are stored and not paid for twice.
 - A call that was cut off may have been billed, so it is not repeated by itself. `prospector calls` lists it, and `prospector calls --retry <id>` followed by `prospector run --retry-failed` sends it again.
+- Several commands can run at once on one database. Each skips the businesses that another is working on.
+- A call that was cut off counts as the most it may have cost, so reported costs can be higher than the bill.
 - Paid commands stop if the prices in the model profile are older than 90 days.
 
 ## Switch models

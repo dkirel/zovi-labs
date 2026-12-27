@@ -6,10 +6,11 @@ from typing import Any
 
 import pytest
 import yaml
+from prospector_world import BASE_CONFIG
 from pydantic import ValidationError
 
+from agents_common.config import ConfigFolder
 from prospector.config import (
-    DEFAULT_CONFIG_DIR,
     CampaignConfig,
     FocusConfig,
     PolicyConfig,
@@ -17,7 +18,7 @@ from prospector.config import (
     load_config,
 )
 
-CONFIG_DIR = DEFAULT_CONFIG_DIR
+CONFIG_DIR = BASE_CONFIG
 
 
 def test_v1_config_loads_and_has_stable_hash() -> None:
@@ -156,9 +157,10 @@ def test_config_dir_is_read_from_the_settings(
     assert load_config("custom").campaign.name == "custom"
 
 
-def test_empty_config_dir_uses_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_empty_config_dir_uses_default(
+    clean_project: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("PROSPECTOR_CONFIG_DIR", "")
-    monkeypatch.chdir(tmp_path)
 
     assert load_config("v1").campaign.name == "v1"
 
@@ -166,8 +168,8 @@ def test_empty_config_dir_uses_default(tmp_path: Path, monkeypatch: pytest.Monke
 def test_local_files_change_or_add_to_the_base_ones(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr("prospector.config.LOCAL_CONFIG_DIR", tmp_path)
+    folder = ConfigFolder(CONFIG_DIR, tmp_path)
+    monkeypatch.setattr("prospector.config.config_folder", lambda: folder)
     before = load_config("v1")
     (tmp_path / "policy.yaml").write_text("recommendation: {min_fit_floor: 65}\n", encoding="utf-8")
     (tmp_path / "campaigns").mkdir()

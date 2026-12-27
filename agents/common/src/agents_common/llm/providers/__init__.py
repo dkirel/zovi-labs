@@ -13,6 +13,8 @@ To add a provider that LangChain supports:
    their prices.
 6. Run `make test-live` with `<agent>.models.profile` in `settings.yaml` set to it.
 
+A client sends a request once, and raises `ProviderBusyError` if it may be sent again.
+
 A search provider only runs web searches, and works with every model provider. To add one, write a
 client like `tavily.py`, add its key as above, add it to `SEARCH_PROVIDERS`, and add a file to
 `conf/base/<agent>/search/`. `<agent>.web_search.provider` picks the file.
@@ -30,6 +32,7 @@ from agents_common.llm.providers.anthropic import AnthropicClient
 from agents_common.llm.providers.gemini import GEMINI
 from agents_common.llm.providers.langchain import Integration, LangChainClient
 from agents_common.llm.providers.pacing import PacedClient
+from agents_common.llm.providers.retrying import RetryingClient
 from agents_common.llm.providers.tavily import TavilyClient
 from agents_common.settings import AgentSettings
 
@@ -72,7 +75,7 @@ def make_provider(models: ModelConfig, settings: AgentSettings) -> Provider:
     provider = spec.open(api_key(models.provider, settings))
     if models.requests_per_minute:
         provider = PacedClient(provider, models.requests_per_minute)
-    return provider
+    return RetryingClient(provider)
 
 
 def make_search_provider(models: ModelConfig, settings: AgentSettings) -> Provider | None:
@@ -82,7 +85,7 @@ def make_search_provider(models: ModelConfig, settings: AgentSettings) -> Provid
         return None
     if name not in SEARCH_PROVIDERS:
         raise ValueError(f"unknown search provider {name!r}; use one of {sorted(SEARCH_PROVIDERS)}")
-    return SEARCH_PROVIDERS[name].open(api_key(name, settings))
+    return RetryingClient(SEARCH_PROVIDERS[name].open(api_key(name, settings)))
 
 
 def require_search_key(models: ModelConfig, settings: AgentSettings) -> None:

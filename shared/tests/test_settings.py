@@ -89,8 +89,11 @@ def test_what_config_leaves_out_keeps_its_default(
         ("observability: {log_levle: DEBUG}", "unknown settings.*observability.log_levle"),
         ("observability: {log_levle: null}", "unknown settings.*observability.log_levle"),
         ("observability: DEBUG", "unknown settings.*observability"),
-        ("observabilty: {log_level: DEBUG}", "missing sections in agents/conf/base: observability"),
-        ("", "missing sections in agents/conf/base: observability"),
+        (
+            "observabilty: {log_level: DEBUG}",
+            "missing sections in .*/conf/base: observability",
+        ),
+        ("", "missing sections in .*/conf/base: observability"),
         ("- a list", "must contain a YAML mapping"),
         ("a: b: c", "invalid YAML"),
     ],
@@ -125,10 +128,10 @@ def test_local_wins_over_base(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
     assert Settings().log_level == "WARNING"
 
     write_conf(tmp_path, "local/settings.yaml", "othr: {a: 2}\n")
-    with pytest.raises(SettingsError, match="unknown sections in agents/conf/local: othr"):
+    with pytest.raises(SettingsError, match="unknown sections in .*agents/conf/local: othr"):
         Settings()
     write_conf(tmp_path, "local/settings.yaml", "observability: {log_levle: DEBUG}\n")
-    with pytest.raises(SettingsError, match="unknown settings in agents/conf/local"):
+    with pytest.raises(SettingsError, match="unknown settings in .*agents/conf/local"):
         Settings()
 
 
@@ -157,7 +160,7 @@ def test_local_files_need_a_place_in_base(
     if allowed:
         Settings()
     else:
-        with pytest.raises(SettingsError, match=f"match nothing in agents/conf/base: {name}"):
+        with pytest.raises(SettingsError, match=f"match nothing in .*agents/conf/base: {name}"):
             Settings()
 
 
@@ -180,3 +183,31 @@ def test_config_left_in_env_file_is_refused(
 
     with pytest.raises(SettingsError, match=r"LOG_LEVEL \(now observability.log_level\)"):
         Settings()
+
+
+def test_a_subfolder_reads_the_same_files(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    class WithPath(Settings):
+        output: Path = Path("data/out")
+
+    for key in ("DATABASE_URL", "LOG_LEVEL", "OUTPUT"):
+        monkeypatch.delenv(key, raising=False)
+    (tmp_path / ".env").write_text("DATABASE_URL=sqlite:///file.db\n", encoding="utf-8")
+    write_conf(tmp_path, "base/settings.yaml", "observability: {log_level: ERROR}\n")
+    write_conf(tmp_path, "local/settings.yaml", "observability: {log_level: DEBUG}\n")
+    for folder in (tmp_path, tmp_path / "agents/conf", tmp_path / "some/where"):
+        folder.mkdir(parents=True, exist_ok=True)
+        monkeypatch.chdir(folder)
+        settings = WithPath()
+        assert (settings.database_url, settings.log_level) == ("sqlite:///file.db", "DEBUG")
+        assert settings.output == tmp_path / "data/out"
+
+
+def test_a_missing_conf_folder_can_be_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    class Strict(Settings):
+        conf_required = True
+
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SettingsError, match="run this from inside the project"):
+        Strict()

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import threading
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -15,6 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from agents_common.llm.errors import BudgetExceededError, ProviderSetupError
+from agents_common.locks import hold_lock
 from agents_common.utils.urls import normalize_url, registrable_domain
 from prospector.config import ResolvedConfig
 from prospector.db.models import Brand, BrandPlace, Candidate, Run
@@ -31,6 +33,10 @@ logger = get_logger(__name__)
 
 Graph = CompiledStateGraph[Any, Any, Any, Any]
 DEFAULT_CONCURRENCY = 4
+
+
+class RunTakenError(RuntimeError):
+    """Another command is working on this business, or has just finished it."""
 
 
 @dataclass(frozen=True)
@@ -121,8 +127,11 @@ def unfinished_runs(services: Services, include_failed: bool) -> list[uuid.UUID]
 
 
 def start_run(services: Services, candidate_id: uuid.UUID, *, force_brief: bool) -> uuid.UUID:
+    """Open a run for a queued candidate. Only one of several commands gets each of them."""
     with services.sessions.begin() as session:
-        candidate = session.get_one(Candidate, candidate_id)
+        candidate = session.get_one(Candidate, candidate_id, with_for_update=True)
+        if candidate.status != "queued":
+            raise RunTakenError("another command has already started on this business")
         transition(candidate, "investigating")
         run = Run(
             candidate_id=candidate_id,
@@ -138,8 +147,26 @@ def start_run(services: Services, candidate_id: uuid.UUID, *, force_brief: bool)
 def execute_run(services: Services, graph: Graph, run_id: uuid.UUID) -> RunResult:
     """Run or resume one candidate.
 
-    A spent command budget pauses the run, and other errors are stored on it.
+    A spent command budget pauses the run, and other errors are stored on it. Raises
+    `RunTakenError`, and changes nothing, if another command has the run.
     """
+    with _claim(services, run_id):
+        return _execute(services, graph, run_id)
+
+
+@contextmanager
+def _claim(services: Services, run_id: uuid.UUID) -> Iterator[None]:
+    """Keep other commands off a run. If this process dies, the run is free again at once."""
+    with hold_lock(services.sessions, f"prospector run {run_id}", wait=False) as obtained:
+        if not obtained:
+            raise RunTakenError("another command is working on this business")
+        with services.sessions() as session:
+            if session.get_one(Run, run_id).status == "completed":
+                raise RunTakenError("another command has just finished this business")
+        yield
+
+
+def _execute(services: Services, graph: Graph, run_id: uuid.UUID) -> RunResult:
     config: RunnableConfig = {
         "configurable": {"thread_id": str(run_id)},
         "recursion_limit": RECURSION_LIMIT,
@@ -172,8 +199,17 @@ def execute_run(services: Services, graph: Graph, run_id: uuid.UUID) -> RunResul
 def execute_runs(
     services: Services, graph: Graph, run_ids: Sequence[uuid.UUID], concurrency: int
 ) -> list[RunResult]:
+    """Work on several runs, and leave out those that another command has."""
+
+    def work(run_id: uuid.UUID) -> RunResult | None:
+        try:
+            return execute_run(services, graph, run_id)
+        except RunTakenError as taken:
+            logger.info("skipped run %s: %s", run_id, taken)
+            return None
+
     with ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:
-        return list(pool.map(lambda run_id: execute_run(services, graph, run_id), run_ids))
+        return [result for result in pool.map(work, run_ids) if result is not None]
 
 
 def investigate_queue(
@@ -202,9 +238,12 @@ def investigate_queue(
             meter = services.gateway.meter
             if meter.exhausted or refused.is_set():
                 return None
-            run_id = start_run(services, candidate_id, force_brief=force_brief)
             try:
+                run_id = start_run(services, candidate_id, force_brief=force_brief)
                 return execute_run(services, graph, run_id)
+            except RunTakenError as taken:
+                logger.info("skipped candidate %s: %s", candidate_id, taken)
+                return None
             except ProviderSetupError:
                 refused.set()
                 raise

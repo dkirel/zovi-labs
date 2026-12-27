@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Annotated, Any, ClassVar
 
 import yaml
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import (
     BaseSettings,
     DotEnvSettingsSource,
@@ -28,12 +28,18 @@ class Settings(BaseSettings):
     """Settings shared by every project.
 
     Environment variables come first. Then secrets come from `.env`, and fields with a `ConfigKey`
-    from the `settings*.yaml` files in `conf_dir`: `local/` (git-ignored) wins over `base/`. All
-    are read from the current working directory. Keep `.env.example` and `base/` in sync with these
-    fields.
+    from the `settings*.yaml` files in `conf_dir`: `local/` (git-ignored) wins over `base/`. Keep
+    `.env.example` and `base/` in sync with these fields.
+
+    All are read from the project root: the closest folder, from the current one upwards, that has
+    `conf_dir`. Relative paths in settings start there too. So a command does the same in any
+    subfolder.
     """
 
     conf_dir: ClassVar[Path] = Path("agents/conf")
+    # Whether to stop without a conf folder. Otherwise defaults apply, and `.env` is read from the
+    # current folder.
+    conf_required: ClassVar[bool] = False
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -54,6 +60,25 @@ class Settings(BaseSettings):
     )
     log_level: Annotated[str, ConfigKey("observability.log_level")] = "INFO"
 
+    @field_validator("*", mode="after")
+    @classmethod
+    def paths_start_at_the_root(cls, value: Any) -> Any:
+        return cls.root() / value if isinstance(value, Path) else value
+
+    @classmethod
+    def root(cls) -> Path:
+        """The project root. See the class's docstring."""
+        here = Path.cwd()
+        for folder in (here, *here.parents):
+            if (folder / cls.conf_dir / "base").is_dir():
+                return folder
+        if cls.conf_required:
+            raise SettingsError(
+                f"no {cls.conf_dir / 'base'} in {here} or above it; "
+                "run this from inside the project"
+            )
+        return here
+
     @classmethod
     def settings_customise_sources(
         cls,
@@ -64,9 +89,12 @@ class Settings(BaseSettings):
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
         keys = config_keys(settings_cls)
+        root = cls.root()
         if isinstance(dotenv_settings, DotEnvSettingsSource):
+            if dotenv_settings.env_file == cls.model_config.get("env_file"):
+                dotenv_settings = DotEnvSettingsSource(settings_cls, env_file=root / ".env")
             _refuse_config_in_dotenv(keys, dotenv_settings, cls.conf_dir)
-        config = InitSettingsSource(settings_cls, _read_conf(keys, cls.conf_dir))
+        config = InitSettingsSource(settings_cls, _read_conf(keys, root / cls.conf_dir))
         return init_settings, env_settings, dotenv_settings, config, file_secret_settings
 
 

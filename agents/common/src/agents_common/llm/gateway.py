@@ -6,10 +6,8 @@ written before the request leaves, and strict validation of the response.
 
 from __future__ import annotations
 
-import threading
 import time
-from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, TypeVar
 from uuid import UUID
@@ -72,8 +70,6 @@ class ModelGateway:
         self._prompts = prompts
         self._models = models
         self.meter = meter
-        self._locks: dict[str, threading.Lock] = {}
-        self._locks_guard = threading.Lock()
 
     def structured(
         self,
@@ -205,18 +201,18 @@ class ModelGateway:
     ) -> tuple[ProviderReply, str]:
         """Send a request to the model provider, or to `provider` if one is given."""
         key = request_key(request, context.scope)
-        with self._key_lock(key):
+        with self.log.exclusive(key):
             stored = self.log.reply(key)
             if stored is not None:
                 return stored, key
             reserved = worst_case_cost(self._models, request)
             with reservation((self.meter, *context.meters), reserved) as settle:
-                self.log.begin(key, request, context.run_id, context.stage)
+                self.log.begin(key, request, context.run_id, context.stage, reserved)
                 started = time.monotonic()
                 try:
                     reply = (provider or self._provider).send(request)
                 except (ProviderRejectedError, ProviderSetupError) as error:
-                    self.log.mark(key, "failed", str(error))
+                    self.log.reject(key, str(error), reserved)
                     raise
                 except ProviderAmbiguousError as error:
                     settle(reserved)
@@ -225,12 +221,5 @@ class ModelGateway:
                 cost = usage_cost(self._models, request.model, reply.usage)
                 settle(cost)
                 latency_ms = int((time.monotonic() - started) * 1000)
-                self.log.complete(key, reply, cost, latency_ms)
+                self.log.complete(key, reply, cost, latency_ms, reserved)
         return reply, key
-
-    @contextmanager
-    def _key_lock(self, key: str) -> Iterator[None]:
-        with self._locks_guard:
-            lock = self._locks.setdefault(key, threading.Lock())
-        with lock:
-            yield

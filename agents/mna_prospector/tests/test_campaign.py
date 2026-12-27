@@ -7,6 +7,8 @@ from __future__ import annotations
 import csv
 import json
 import os
+import subprocess
+import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -35,6 +37,7 @@ from agents_common.db import SessionFactory, driver_url, make_engine, make_sessi
 from agents_common.llm.call_log import request_key
 from agents_common.llm.errors import ProviderAmbiguousError, ProviderSetupError
 from agents_common.llm.provider import ProviderRequest
+from agents_common.locks import hold_lock
 from prospector.db.models import (
     SCHEMA,
     Brand,
@@ -51,7 +54,14 @@ from prospector.graph import build_graph
 from prospector.report.build import build_report
 from prospector.report.models import LeadRecord
 from prospector.report.write import write_report
-from prospector.runner import execute_run, investigate_queue, queue_url, start_run, unfinished_runs
+from prospector.runner import (
+    RunTakenError,
+    execute_run,
+    investigate_queue,
+    queue_url,
+    start_run,
+    unfinished_runs,
+)
 from prospector.services import Services
 from prospector.steps.screen import screen
 
@@ -259,6 +269,67 @@ def test_killed_run_resumes_without_repeating_paid_calls(tmp_path: Path) -> None
     keys = [request_key(request, "") for request in provider.requests]
     assert len(keys) == len(set(keys))
     assert provider.requests[paid].role == "challenge"
+
+
+def _check_two_commands_share_the_work(sessions: SessionFactory, graph_file: Path) -> None:
+    """While one command works on a business, another finds that run and leaves it alone."""
+    provider, web = dining_world()
+    first = make_services(sessions, provider, web)
+    idle, _ = dining_world()
+    second = make_services(sessions, idle, web)
+    candidate_id = queue_url(first, GOOD, "Lunas Tacos")
+    run_id = start_run(first, candidate_id, force_brief=False)
+    with pytest.raises(RunTakenError):
+        start_run(second, candidate_id, force_brief=False)
+
+    offered: list[list[Any]] = []
+    with _sqlite_graph(second, graph_file) as graph:
+
+        def other_command(request: ProviderRequest) -> None:
+            if not offered:
+                offered.append(unfinished_runs(second, include_failed=False))
+                assert investigate_queue(second, graph, limit=2, concurrency=1) == []
+
+        provider.before_send = other_command
+        with _sqlite_graph(first, graph_file) as own_graph:
+            assert execute_run(first, own_graph, run_id).status == "recommended"
+        assert offered == [[run_id]]
+        with pytest.raises(RunTakenError, match="just finished"):
+            execute_run(second, graph, run_id)
+    assert idle.requests == []
+    with sessions() as session:
+        assert session.scalars(select(Run.status)).all() == ["completed"]
+
+
+def test_two_commands_never_work_on_the_same_business(tmp_path: Path) -> None:
+    _check_two_commands_share_the_work(make_sessions(tmp_path / "app.db"), tmp_path / "graph.db")
+
+
+@pytest.mark.postgres
+def test_two_commands_share_the_work_on_postgres(
+    postgres_sessions: SessionFactory, tmp_path: Path
+) -> None:
+    _check_two_commands_share_the_work(postgres_sessions, tmp_path / "graph.db")
+
+
+@pytest.mark.postgres
+def test_a_lock_is_free_again_when_its_process_dies(postgres_sessions: SessionFactory) -> None:
+    script = (
+        "import os, sys, time\n"
+        "from agents_common.db import make_engine, make_session_factory\n"
+        "from agents_common.locks import hold_lock\n"
+        "sessions = make_session_factory(make_engine(os.environ['TEST_DATABASE_URL'], 'x'))\n"
+        "with hold_lock(sessions, 'a run'):\n"
+        "    print('held', flush=True)\n"
+        "    time.sleep(60)\n"
+    )
+    with subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE) as process:
+        assert process.stdout and process.stdout.readline() == b"held\n"
+        with hold_lock(postgres_sessions, "a run", wait=False) as obtained:
+            assert not obtained
+        process.kill()
+    with hold_lock(postgres_sessions, "a run") as obtained:
+        assert obtained
 
 
 def test_command_cost_limit_pauses_and_a_later_command_continues(tmp_path: Path) -> None:

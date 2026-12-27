@@ -31,6 +31,7 @@ from prospector.sources.technologies import Technology
 
 FIXTURES = Path(__file__).parent / "fixtures"
 FIXTURE_CONFIG = FIXTURES / "config"
+BASE_CONFIG = Path(__file__).parents[2] / "conf/base/mna_prospector"
 REGION_BOX = (-98.0, 30.1, -97.4, 30.6)
 NOW = datetime(2026, 11, 15, 12, tzinfo=UTC)
 FILLER = "The room is bright and the staff are kind to everyone who walks in. " * 8

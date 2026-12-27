@@ -6,7 +6,6 @@ in a module of its own such as `gemini.py`.
 
 from __future__ import annotations
 
-import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
@@ -37,13 +36,13 @@ from langchain_core.messages import (
 
 from agents_common.llm.errors import (
     ProviderAmbiguousError,
+    ProviderBusyError,
     ProviderRejectedError,
     ProviderSetupError,
 )
 from agents_common.llm.provider import ORIGINAL_MESSAGE, ProviderReply, ProviderRequest, Usage
 
 TIMEOUT_SECONDS = 600
-MAX_WAIT_SECONDS = 60
 LOST = "connection lost while waiting for the API"
 
 _STOP_REASONS = {"stop": "end_turn", "tool_call": "tool_use", "length": "max_tokens"}
@@ -73,13 +72,10 @@ class LangChainClient:
         self,
         integration: Integration,
         api_key: str | None = None,
-        *,
-        max_attempts: int = 5,
         **model_options: Any,
     ) -> None:
         self._integration = integration
         self._api_key = api_key
-        self._max_attempts = max_attempts
         self._model_options = model_options
 
     def send(self, request: ProviderRequest) -> ProviderReply:
@@ -110,7 +106,7 @@ class LangChainClient:
                 api_key=self._api_key,
                 max_tokens=request.max_tokens,
                 timeout=TIMEOUT_SECONDS,
-                # Retrying is done here, for the reason given in `AnthropicClient`.
+                # `RetryingClient` does the retrying.
                 max_retries=self._integration.max_retries,
                 **options,
             )
@@ -119,30 +115,27 @@ class LangChainClient:
             raise ProviderSetupError(f"could not open {request.model}: {error}") from error
 
     def _invoke(self, call: Callable[[], Any]) -> Any:
-        for attempt in range(1, self._max_attempts + 1):
-            try:
-                return call()
-            # Before the rest, because an integration's timeout can also be a `ModelAPIError`.
-            except (ModelTimeoutError, ModelConnectionError) as error:
-                raise ProviderAmbiguousError(LOST) from error
-            except ModelError as error:
-                problem = self._integration.setup_problem(error)
-                if problem or isinstance(error, _SETUP_ERRORS):
-                    raise ProviderSetupError(
-                        problem or f"the API refused this account: {error}"
-                    ) from error
-                busy = isinstance(error, (ModelRateLimitError, ModelAPIError))
-                if not busy or attempt == self._max_attempts:
-                    raise ProviderRejectedError(f"API error: {error}") from error
-                asked = self._integration.retry_after(error)
-                time.sleep(min(max(asked, 2**attempt), MAX_WAIT_SECONDS))
-            except (httpx.TransportError, httpx2.TransportError) as error:
-                if type(error).__name__ in ("ConnectError", "ConnectTimeout"):
-                    raise ProviderRejectedError("could not connect to the API") from error
-                raise ProviderAmbiguousError(LOST) from error
-            except Exception as error:
-                raise _unclassified(error) from error
-        raise AssertionError("unreachable")
+        try:
+            return call()
+        # Before the rest, because an integration's timeout can also be a `ModelAPIError`.
+        except (ModelTimeoutError, ModelConnectionError) as error:
+            raise ProviderAmbiguousError(LOST) from error
+        except ModelError as error:
+            problem = self._integration.setup_problem(error)
+            if problem or isinstance(error, _SETUP_ERRORS):
+                raise ProviderSetupError(
+                    problem or f"the API refused this account: {error}"
+                ) from error
+            if isinstance(error, (ModelRateLimitError, ModelAPIError)):
+                wait = self._integration.retry_after(error)
+                raise ProviderBusyError(f"API error: {error}", wait) from error
+            raise ProviderRejectedError(f"API error: {error}") from error
+        except (httpx.TransportError, httpx2.TransportError) as error:
+            if type(error).__name__ in ("ConnectError", "ConnectTimeout"):
+                raise ProviderRejectedError("could not connect to the API") from error
+            raise ProviderAmbiguousError(LOST) from error
+        except Exception as error:
+            raise _unclassified(error) from error
 
 
 def _unclassified(error: Exception) -> Exception:
