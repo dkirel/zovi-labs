@@ -3,35 +3,25 @@
 from __future__ import annotations
 
 import json
-from datetime import date
 from pathlib import Path
-from typing import Annotated, Any, Literal, TypeVar
+from typing import Any, Literal
 
-import yaml
 from pydantic import Field, model_validator
 
-from prospector.schemas import StrictModel
+from agents_common.config import ConfigFile, ConfigFolder
+from agents_common.llm.config import ModelConfig, load_models
+from agents_common.schemas import NonEmptyStr, StrictModel
+from agents_common.utils.text import sha256_hex
+from agents_common.web.fetch import FetchConfig
 from prospector.settings import ProspectorSettings
 from prospector.state import Stage
-from prospector.utils.text import sha256_hex
 
-Effort = Literal["low", "medium", "high", "xhigh", "max"]
 Strength = Literal["strong", "moderate", "weak"]
-NonEmptyStr = Annotated[str, Field(min_length=1)]
 
 CONF_DIR = Path(__file__).resolve().parents[3] / "conf"
 DEFAULT_CONFIG_DIR = CONF_DIR / "base" / "mna_prospector"
 # Git-ignored. Its files add to those in `base`, or change some of their values.
 LOCAL_CONFIG_DIR = CONF_DIR / "local" / "mna_prospector"
-
-
-class ConfigFile(StrictModel):
-    """One YAML file."""
-
-    version: int = Field(ge=1)
-
-
-ConfigFileT = TypeVar("ConfigFileT", bound=ConfigFile)
 
 
 class RecommendationPolicy(StrictModel):
@@ -195,63 +185,10 @@ class GeographyConfig(ConfigFile):
     registries: list[str]
 
 
-class ModelPrice(StrictModel):
-    as_of: date | None = None
-    source_url: str | None = None
-    input_usd_per_million: float | None = Field(default=None, ge=0)
-    output_usd_per_million: float | None = Field(default=None, ge=0)
-    cache_read_usd_per_million: float | None = Field(default=None, ge=0)
-    cache_write_usd_per_million: float | None = Field(default=None, ge=0)
-    max_prompt_tokens: int | None = Field(default=None, ge=1)
-
-
-class SearchToolConfig(StrictModel):
-    """How to search the web, and what a search costs."""
-
-    # A name from `prospector.llm.providers.SEARCH_PROVIDERS`, in the files of `search/`.
-    # Without one, the model provider searches with its own tool.
-    provider: NonEmptyStr | None = None
-    # The version of the model provider's tool, or the search depth of a search provider.
-    version: str | None = None
-    # What a search provider calls each country code. A country that is not listed is not favoured.
-    country_names: dict[str, str] = Field(default_factory=dict)
-    price_usd_per_request: float | None = Field(default=None, ge=0)
-    as_of: date | None = None
-    source_url: NonEmptyStr
-
-
-class SearchConfig(ConfigFile):
-    """A search provider that works with every model profile."""
-
-    search_tool: SearchToolConfig
-
-
-class ModelConfig(ConfigFile):
-    """One model profile: a provider, and which of its models does what."""
-
-    # A name from `prospector.llm.providers.PROVIDERS`.
-    provider: NonEmptyStr
-    pricing_review_days: int = Field(ge=1)
-    roles: dict[str, str] = Field(min_length=1)
-    efforts: dict[str, Effort] = Field(default_factory=dict)
-    max_output_tokens: dict[str, int] = Field(default_factory=dict)
-    prices: dict[str, ModelPrice]
-    # In a profile, the model provider's own search. `load_config` replaces it with the search that
-    # `prospector.web_search.provider` picks, or with None when web search is off.
-    search_tool: SearchToolConfig | None = None
+class ModelProfile(ModelConfig):
     # Whether `discover` searches too. Each page it finds costs a model call, which a low daily
     # quota may not allow.
     search_in_discovery: bool = True
-    # Paces calls to each model, for accounts with a low quota.
-    requests_per_minute: float | None = Field(default=None, gt=0)
-
-
-class FetchConfig(StrictModel):
-    blocked_domains: list[str]
-    requests_per_second_per_domain: float = Field(gt=0, le=1)
-    timeout_seconds: float = Field(gt=0)
-    max_bytes: int = Field(ge=1)
-    cache_days: int = Field(ge=0)
 
 
 class OvertureConfig(StrictModel):
@@ -291,32 +228,10 @@ class ResolvedConfig(StrictModel):
     focus: FocusConfig
     geography: GeographyConfig
     policy: PolicyConfig
-    models: ModelConfig
+    models: ModelProfile
     sources: SourcesConfig
     config_dir: Path
     config_hash: str
-
-
-def _read_yaml(path: Path) -> dict[str, Any]:
-    try:
-        with path.open(encoding="utf-8") as file:
-            value = yaml.safe_load(file)
-    except FileNotFoundError as error:
-        raise ValueError(f"missing Prospector config file: {path}") from error
-    except yaml.YAMLError as error:
-        raise ValueError(f"invalid YAML in {path}: {error}") from error
-    if not isinstance(value, dict):
-        raise ValueError(f"configuration file must contain a YAML mapping: {path}")
-    return value
-
-
-def _merge(base: dict[str, Any], changes: dict[str, Any]) -> dict[str, Any]:
-    """Change only the values given, in nested mappings too. A list is replaced as a whole."""
-    merged = base | changes
-    for key in base.keys() & changes.keys():
-        if isinstance(base[key], dict) and isinstance(changes[key], dict):
-            merged[key] = _merge(base[key], changes[key])
-    return merged
 
 
 def load_config(campaign_name: str, config_dir: Path | None = None) -> ResolvedConfig:
@@ -328,44 +243,26 @@ def load_config(campaign_name: str, config_dir: Path | None = None) -> ResolvedC
     """
     settings = ProspectorSettings()
     chosen = config_dir or settings.config_dir
-    root = chosen or DEFAULT_CONFIG_DIR
+    # A folder that is named explicitly is read on its own.
+    folder = ConfigFolder(chosen) if chosen else ConfigFolder(DEFAULT_CONFIG_DIR, LOCAL_CONFIG_DIR)
 
-    def load(model: type[ConfigFileT], path: str) -> ConfigFileT:
-        file, local = root / f"{path}.yaml", LOCAL_CONFIG_DIR / f"{path}.yaml"
-        if chosen or not local.is_file():
-            return model.model_validate(_read_yaml(file))
-        base = _read_yaml(file) if file.is_file() else {}
-        return model.model_validate(_merge(base, _read_yaml(local)))
-
-    campaign = load(CampaignConfig, f"campaigns/{campaign_name}")
+    campaign = folder.load(CampaignConfig, f"campaigns/{campaign_name}")
     if campaign.name != campaign_name:
         raise ValueError(
             f"campaign file name {campaign_name!r} does not match configured name {campaign.name!r}"
         )
-    focus = load(FocusConfig, f"focuses/{campaign.focus}")
-    models = load(ModelConfig, f"models/{settings.model_profile}")
-    if settings.web_search == "off":
-        search_tool = None
-    elif settings.web_search == "native":
-        search_tool = models.search_tool
-        if search_tool is None:
-            raise ValueError(
-                f"model profile {settings.model_profile!r} has no web search of its own: "
-                "set prospector.web_search.provider to tavily or off in settings.yaml"
-            )
-    else:
-        search_tool = load(SearchConfig, f"search/{settings.web_search}").search_tool
+    focus = folder.load(FocusConfig, f"focuses/{campaign.focus}")
     files: dict[str, Any] = {
         "campaign": campaign,
         "focus": focus,
-        "geography": load(GeographyConfig, f"geographies/{campaign.geography}"),
-        "policy": _effective_policy(focus, load(PolicyConfig, "policy")),
-        "models": models.model_copy(update={"search_tool": search_tool}),
-        "sources": load(SourcesConfig, "sources"),
+        "geography": folder.load(GeographyConfig, f"geographies/{campaign.geography}"),
+        "policy": _effective_policy(focus, folder.load(PolicyConfig, "policy")),
+        "models": load_models(folder, ModelProfile, settings.model_profile, settings.web_search),
+        "sources": folder.load(SourcesConfig, "sources"),
     }
     canonical = {name: file.model_dump(mode="json") for name, file in files.items()}
     digest = sha256_hex(json.dumps(canonical, sort_keys=True, separators=(",", ":")))
-    return ResolvedConfig(**files, config_dir=root, config_hash=digest)
+    return ResolvedConfig(**files, config_dir=folder.base, config_hash=digest)
 
 
 def _effective_policy(focus: FocusConfig, policy: PolicyConfig) -> PolicyConfig:

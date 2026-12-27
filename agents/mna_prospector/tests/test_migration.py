@@ -11,7 +11,7 @@ from alembic.config import Config
 from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.engine import make_url
 
-from prospector.db.session import driver_url
+from agents_common.db import driver_url
 from workflows_shared.settings import get_settings
 
 CONFIG_PATH = Path(__file__).parents[1] / "alembic.ini"

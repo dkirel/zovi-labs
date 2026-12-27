@@ -8,14 +8,14 @@ the applications that expose them, shared code, and deployment tooling.
 | Folder        | What lives there                                                   |
 |---------------|--------------------------------------------------------------------|
 | `pipelines/`  | One Kedro project holding every ML pipeline family                 |
-| `agents/`     | LangGraph workflows, one folder per agent                          |
+| `agents/`     | LangGraph workflows, one folder per agent, and what they share     |
 | `apps/`       | User-facing apps (FastAPI services first, UIs later)               |
 | `shared/`     | `workflows_shared`: settings, logging, data access, model clients  |
 | `deploy/`     | Docker Compose, CI/CD helpers, infra                               |
 | `docs/`       | Design notes and decisions                                         |
 
 Each project is its own package with its own `pyproject.toml`. Projects may import
-from `shared/` only, never from each other. See [CLAUDE.md](CLAUDE.md) for the full rules.
+from `shared/` only, never from each other. Agents also share [`agents/common/`](agents/common/README.md). See [CLAUDE.md](CLAUDE.md) for the full rules.
 
 ## Prerequisites
 

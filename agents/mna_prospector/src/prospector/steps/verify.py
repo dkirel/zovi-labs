@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
+from agents_common.prompting import sections, untrusted
+from agents_common.schemas import StrictModel
 from prospector.db.models import Claim
 from prospector.evidence.quotes import quote_context
 from prospector.evidence.types import ClaimType, OwnershipSignal, SourceClass
-from prospector.prompting import sections, untrusted
-from prospector.schemas import StrictModel
 
 
 class VerifyResponse(StrictModel):

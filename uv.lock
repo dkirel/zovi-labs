@@ -11,6 +11,7 @@ resolution-markers = [
 
 [manifest]
 members = [
+    "agents-common",
     "ml-pipelines",
     "prospector",
     "workflows-shared",
@@ -35,6 +36,57 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/f8/d7/c02a080407e133cf404a2b63bb3de1495c65d7af0501c313731a545d39ca/adagio-0.2.6.tar.gz", hash = "sha256:0c32768f3aba0e05273b36f9420a482034f2510f059171040d7e98ba34128d7a", size = 23653, upload-time = "2024-08-14T07:34:14.851Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/f4/40/3592ba5232475778ab690cdbfbc38e73886c26c361a82484b49fab427e60/adagio-0.2.6-py3-none-any.whl", hash = "sha256:1bb8317d41bfff8b11373bc03c9859ff166c498214bb2b7ce1e21638c0babb2c", size = 19073, upload-time = "2024-08-14T07:34:13.506Z" },
+]
+
+[[package]]
+name = "agents-common"
+version = "0.1.0"
+source = { editable = "agents/common" }
+dependencies = [
+    { name = "alembic" },
+    { name = "anthropic" },
+    { name = "httpcore" },
+    { name = "httpx" },
+    { name = "httpx2" },
+    { name = "langchain" },
+    { name = "langchain-google-genai" },
+    { name = "langfuse" },
+    { name = "langgraph" },
+    { name = "langgraph-checkpoint-postgres" },
+    { name = "langgraph-checkpoint-sqlite" },
+    { name = "lxml" },
+    { name = "protego" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "pydantic" },
+    { name = "pyyaml" },
+    { name = "sqlalchemy" },
+    { name = "tld" },
+    { name = "trafilatura" },
+    { name = "workflows-shared" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "alembic", specifier = ">=1.14,<2" },
+    { name = "anthropic", specifier = ">=1,<2" },
+    { name = "httpcore", specifier = ">=1,<2" },
+    { name = "httpx", specifier = ">=0.27,<1" },
+    { name = "httpx2", specifier = ">=2,<3" },
+    { name = "langchain", specifier = ">=1.3,<2" },
+    { name = "langchain-google-genai", specifier = ">=4.6,<5" },
+    { name = "langfuse", specifier = ">=5.3,<6" },
+    { name = "langgraph", specifier = ">=1,<2" },
+    { name = "langgraph-checkpoint-postgres", specifier = ">=3" },
+    { name = "langgraph-checkpoint-sqlite", specifier = ">=3" },
+    { name = "lxml", specifier = ">=5" },
+    { name = "protego", specifier = ">=0.4,<1" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.2,<4" },
+    { name = "pydantic", specifier = ">=2.9,<3" },
+    { name = "pyyaml", specifier = ">=6,<7" },
+    { name = "sqlalchemy", specifier = ">=2.0,<3" },
+    { name = "tld", specifier = ">=0.13,<1" },
+    { name = "trafilatura", specifier = ">=2,<3" },
+    { name = "workflows-shared", editable = "shared" },
 ]
 
 [[package]]
@@ -3909,56 +3961,32 @@ name = "prospector"
 version = "0.1.0"
 source = { editable = "agents/mna_prospector" }
 dependencies = [
+    { name = "agents-common" },
     { name = "alembic" },
-    { name = "anthropic" },
     { name = "duckdb" },
     { name = "httpx" },
-    { name = "httpx2" },
     { name = "jinja2" },
-    { name = "langchain" },
-    { name = "langchain-google-genai" },
-    { name = "langfuse" },
     { name = "langgraph" },
-    { name = "langgraph-checkpoint-postgres" },
-    { name = "langgraph-checkpoint-sqlite" },
-    { name = "protego" },
-    { name = "psycopg", extra = ["binary"] },
     { name = "pydantic" },
-    { name = "pydantic-settings" },
-    { name = "pyyaml" },
     { name = "rapidfuzz" },
     { name = "shapely" },
     { name = "sqlalchemy" },
-    { name = "tld" },
-    { name = "trafilatura" },
     { name = "typer" },
     { name = "workflows-shared" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "agents-common", editable = "agents/common" },
     { name = "alembic", specifier = ">=1.14,<2" },
-    { name = "anthropic", specifier = ">=1,<2" },
     { name = "duckdb", specifier = ">=1.4" },
     { name = "httpx", specifier = ">=0.27,<1" },
-    { name = "httpx2", specifier = ">=2,<3" },
     { name = "jinja2", specifier = ">=3,<4" },
-    { name = "langchain", specifier = ">=1.3,<2" },
-    { name = "langchain-google-genai", specifier = ">=4.6,<5" },
-    { name = "langfuse", specifier = ">=5.3,<6" },
     { name = "langgraph", specifier = ">=1,<2" },
-    { name = "langgraph-checkpoint-postgres", specifier = ">=3" },
-    { name = "langgraph-checkpoint-sqlite", specifier = ">=3" },
-    { name = "protego", specifier = ">=0.4,<1" },
-    { name = "psycopg", extras = ["binary"], specifier = ">=3.2,<4" },
     { name = "pydantic", specifier = ">=2.9,<3" },
-    { name = "pydantic-settings", specifier = ">=2.6,<3" },
-    { name = "pyyaml", specifier = ">=6,<7" },
     { name = "rapidfuzz", specifier = ">=3,<4" },
     { name = "shapely", specifier = ">=2,<3" },
     { name = "sqlalchemy", specifier = ">=2.0,<3" },
-    { name = "tld", specifier = ">=0.13,<1" },
-    { name = "trafilatura", specifier = ">=2,<3" },
     { name = "typer", specifier = ">=0.15,<1" },
     { name = "workflows-shared", editable = "shared" },
 ]

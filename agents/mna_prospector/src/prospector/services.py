@@ -6,18 +6,23 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
 
+from agents_common.db import SessionFactory, open_sessions
+from agents_common.llm.costs import CostMeter, check_pricing
+from agents_common.llm.gateway import CallContext, ModelGateway
+from agents_common.llm.provider import SearchHit
+from agents_common.llm.providers import make_provider, make_search_provider
+from agents_common.utils.clock import utc_now
+from agents_common.utils.urls import url_matches
+from agents_common.web.fetch import Fetcher
 from prospector.config import ResolvedConfig, load_config
-from prospector.db.session import SessionFactory, open_sessions
-from prospector.llm.costs import CostMeter, check_pricing
-from prospector.llm.gateway import CallContext, ModelGateway
-from prospector.llm.provider import SearchHit
-from prospector.llm.providers import make_provider, make_search_provider
+from prospector.db.models import SCHEMA
+from prospector.llm import make_gateway
 from prospector.reference import ReferenceData, load_reference
 from prospector.settings import ProspectorSettings
 from prospector.sources.documents import DocumentStore
-from prospector.sources.fetch import Fetcher
-from prospector.utils.clock import utc_now
-from prospector.utils.urls import url_matches
+
+# How Prospector introduces itself to the sites it reads.
+AGENT_NAME = "zovi-prospector"
 
 
 @dataclass(frozen=True)
@@ -46,8 +51,8 @@ def open_services(campaign: str, max_cost: float) -> Services:
     config = load_config(campaign, settings.config_dir)
     review_days = min(config.models.pricing_review_days, settings.pricing_review_days)
     check_pricing(config.models, review_days, utc_now().date())
-    sessions = open_sessions(settings.database_url)
-    gateway = ModelGateway(
+    sessions = open_sessions(settings.database_url, SCHEMA)
+    gateway = make_gateway(
         make_provider(config.models, settings),
         sessions,
         config.models,
@@ -55,7 +60,10 @@ def open_services(campaign: str, max_cost: float) -> Services:
         make_search_provider(config.models, settings),
     )
     fetcher = Fetcher(
-        config.sources.fetch, contact=settings.operator_contact, proxy=settings.fetch_proxy
+        config.sources.fetch,
+        agent_name=AGENT_NAME,
+        contact=settings.operator_contact,
+        proxy=settings.fetch_proxy,
     )
     documents = DocumentStore(fetcher, sessions, config.sources.fetch.cache_days, utc_now)
     return Services(config, sessions, gateway, documents, load_reference(sessions, config))

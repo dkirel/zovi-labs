@@ -1,21 +1,20 @@
-"""Prospector settings layered over the shared workspace settings."""
+"""Prospector settings layered over those that every agent has."""
 
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, field_validator
 
-from workflows_shared.settings import ConfigKey, Settings
+from agents_common.settings import AgentSettings, CheckpointBackend, WebSearchChoice
+from workflows_shared.settings import ConfigKey
 
 
-class ProspectorSettings(Settings):
+class ProspectorSettings(AgentSettings):
     """Secrets from `.env`, and the `prospector` section of the files in `agents/conf/`.
 
     Each `validation_alias` is the environment variable that overrides the setting.
     """
 
-    google_api_key: SecretStr | None = None
-    tavily_api_key: SecretStr | None = None
     # Kept with the secrets because a proxy URL can contain a password.
     fetch_proxy: str | None = Field(default=None, validation_alias="PROSPECTOR_FETCH_PROXY")
 
@@ -25,8 +24,7 @@ class ProspectorSettings(Settings):
     pricing_review_days: Annotated[int, ConfigKey("prospector.models.pricing_review_days")] = Field(
         default=90, ge=1, validation_alias="PROSPECTOR_PRICING_REVIEW_DAYS"
     )
-    # `off`, `native` for the model provider's own search, or a file in `search/`.
-    web_search: Annotated[str, ConfigKey("prospector.web_search.provider")] = Field(
+    web_search: Annotated[WebSearchChoice, ConfigKey("prospector.web_search.provider")] = Field(
         default="tavily", min_length=1, validation_alias="PROSPECTOR_WEB_SEARCH"
     )
     operator_contact: Annotated[str | None, ConfigKey("prospector.identity.operator_contact")] = (
@@ -35,9 +33,9 @@ class ProspectorSettings(Settings):
     sec_user_agent: Annotated[str | None, ConfigKey("prospector.identity.sec_user_agent")] = Field(
         default=None, validation_alias="PROSPECTOR_SEC_USER_AGENT"
     )
-    checkpointer: Annotated[
-        Literal["sqlite", "postgres"], ConfigKey("prospector.checkpoints.backend")
-    ] = Field(default="sqlite", validation_alias="PROSPECTOR_CHECKPOINTER")
+    checkpointer: Annotated[CheckpointBackend, ConfigKey("prospector.checkpoints.backend")] = Field(
+        default="sqlite", validation_alias="PROSPECTOR_CHECKPOINTER"
+    )
     sqlite_checkpoint_path: Annotated[Path, ConfigKey("prospector.checkpoints.sqlite_path")] = (
         Field(
             default=Path("agents/mna_prospector/data/checkpoints.sqlite"),
@@ -57,9 +55,3 @@ class ProspectorSettings(Settings):
     def empty_string_is_unset(cls, value: object) -> object:
         """Treat an empty value as unset; `Path("")` would mean the current directory."""
         return None if value == "" else value
-
-    @field_validator("web_search", mode="before")
-    @classmethod
-    def yaml_off_is_a_word(cls, value: object) -> object:
-        """YAML reads an unquoted `off` as false."""
-        return "off" if value is False else value

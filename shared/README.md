@@ -1,7 +1,8 @@
 # shared/ — `workflows_shared`
 
 Common code used by two or more projects: settings, logging, data access, model/LLM clients.
-Only move code here once at least two projects need it.
+Only move code here once at least two projects need it. What only agents share is in
+[`agents/common/`](../agents/common/README.md).
 
 ## Modules
 

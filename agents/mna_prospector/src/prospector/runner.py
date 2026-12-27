@@ -14,18 +14,17 @@ from langgraph.graph.state import CompiledStateGraph
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from agents_common.llm.errors import BudgetExceededError, ProviderSetupError
+from agents_common.utils.urls import normalize_url, registrable_domain
 from prospector.config import ResolvedConfig
 from prospector.db.models import Brand, BrandPlace, Candidate, Run
 from prospector.db.queries import find_campaign, save_campaign
 from prospector.graph import RECURSION_LIMIT
-from prospector.llm.costs import spent_so_far
-from prospector.llm.errors import BudgetExceededError, ProviderSetupError
-from prospector.prompting import prompt_versions
+from prospector.llm import PROMPTS
 from prospector.resolve.match import own_domain
 from prospector.services import Services
 from prospector.status import OUTCOMES, add_candidate, transition
 from prospector.steps.priority import QueueItem, investigation_order
-from prospector.utils.urls import normalize_url, registrable_domain
 from workflows_shared.logging import get_logger
 
 logger = get_logger(__name__)
@@ -129,7 +128,7 @@ def start_run(services: Services, candidate_id: uuid.UUID, *, force_brief: bool)
             candidate_id=candidate_id,
             status="running",
             force_brief=force_brief,
-            prompt_versions=prompt_versions(),
+            prompt_versions=PROMPTS.versions(),
         )
         session.add(run)
         session.flush()
@@ -227,7 +226,7 @@ def _close(services: Services, run_id: uuid.UUID, status: str, reason: str) -> N
 
 
 def _result(services: Services, run_id: uuid.UUID) -> RunResult:
-    cost = spent_so_far(services.sessions, run_id)
+    cost = services.gateway.log.spent(run_id)
     with services.sessions.begin() as session:
         run = session.get_one(Run, run_id)
         run.cost_usd = cost

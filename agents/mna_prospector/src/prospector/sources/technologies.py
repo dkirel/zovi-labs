@@ -12,9 +12,9 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from agents_common.schemas import StrictModel
+from agents_common.utils.urls import registrable_domain
 from prospector.config import TechnologiesConfig
-from prospector.schemas import StrictModel
-from prospector.utils.urls import registrable_domain
 
 # A script pattern that names a host and nothing after it, such as `\.example\.com/`.
 _HOST_ONLY = re.compile(r"((?:[a-z0-9-]+\\\.)+[a-z]{2,})/?$", re.IGNORECASE)

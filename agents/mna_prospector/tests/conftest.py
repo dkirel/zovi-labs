@@ -6,32 +6,25 @@ from pathlib import Path
 
 import pytest
 
-from prospector.config import ModelConfig, load_config
+from agents_common.testing import (  # noqa: F401  (the fixtures are used by name)
+    fail_skipped_postgres_test,
+    langfuse,
+    require_test_database,
+    session_id,
+    traced,
+)
+from prospector.config import ModelProfile, load_config
 from prospector.settings import ProspectorSettings
 
 
 def pytest_runtest_setup(item: pytest.Item) -> None:
-    """Fail rather than silently skip a marked Postgres test in CI."""
-    if (
-        item.get_closest_marker("postgres")
-        and os.environ.get("CI", "").lower() == "true"
-        and not os.environ.get("TEST_DATABASE_URL")
-    ):
-        pytest.fail("CI must provide TEST_DATABASE_URL for postgres-marked tests")
+    require_test_database(item)
 
 
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[object]):
-    """Convert Postgres skips to failures in CI, including connection skips."""
     outcome = yield
-    report = outcome.get_result()
-    if (
-        item.get_closest_marker("postgres")
-        and os.environ.get("CI", "").lower() == "true"
-        and report.skipped
-    ):
-        report.outcome = "failed"
-        report.longrepr = (str(item.fspath), 0, "postgres-marked tests must not be skipped in CI")
+    fail_skipped_postgres_test(item, outcome.get_result())
 
 
 # Offline tests must not depend on the developer's own choices, and some load config on import.
@@ -53,7 +46,7 @@ def no_local_config(
 
 
 @pytest.fixture
-def chosen_models(monkeypatch: pytest.MonkeyPatch) -> ModelConfig:
+def chosen_models(monkeypatch: pytest.MonkeyPatch) -> ModelProfile:
     """The model profile and web search that the developer chose, for live tests."""
     monkeypatch.setenv("PROSPECTOR_MODEL_PROFILE", _CHOSEN.model_profile)
     monkeypatch.setenv("PROSPECTOR_WEB_SEARCH", _CHOSEN.web_search)

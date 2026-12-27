@@ -9,8 +9,8 @@ from typing import Any
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
+from agents_common.utils.text import words
 from prospector.report.models import SECTION_TITLES, LeadRecord, LeadReport
-from prospector.utils.text import words
 
 TEMPLATES = Path(__file__).with_name("templates")
 

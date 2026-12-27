@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+from agents_common.prompting import sections, untrusted
 from prospector.db.models import Document
 from prospector.evidence.pack import EvidencePack
-from prospector.prompting import sections, untrusted
 
 
 def render_page(

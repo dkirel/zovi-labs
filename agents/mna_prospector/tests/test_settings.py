@@ -10,6 +10,7 @@ from prospector.settings import ProspectorSettings
 from workflows_shared.settings import config_keys, flatten
 
 ROOT = Path(__file__).parents[3]
+BASE = ROOT / "agents/conf/base"
 
 
 def test_the_base_settings_list_every_setting_and_load(
@@ -18,13 +19,13 @@ def test_the_base_settings_list_every_setting_and_load(
     keys = config_keys(ProspectorSettings)
     config = {
         section: values
-        for file in (ROOT / "agents/conf/base").rglob("settings.yaml")
+        for file in (BASE / "settings.yaml", BASE / "mna_prospector/settings.yaml")
         for section, values in yaml.safe_load(file.read_text(encoding="utf-8")).items()
     }
     assert set(flatten(config)) == set(keys)
 
     # A copy, so that the developer's own `conf/local/` and `.env` are not read.
-    shutil.copytree(ROOT / "agents/conf/base", tmp_path / "agents/conf/base")
+    shutil.copytree(BASE, tmp_path / "agents/conf/base")
     monkeypatch.chdir(tmp_path)
     for variable in keys.values():
         monkeypatch.delenv(variable.upper(), raising=False)
@@ -32,14 +33,17 @@ def test_the_base_settings_list_every_setting_and_load(
     assert settings.model_profile == config["prospector"]["models"]["profile"]
 
 
-def test_the_env_example_lists_every_secret_and_nothing_else() -> None:
+def test_the_env_example_lists_every_secret_and_no_other_setting() -> None:
     lines = (ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
     listed = {line.split("=")[0] for line in lines if line and not line.startswith("#")}
     variables = {
         str(field.validation_alias or name).upper()
         for name, field in ProspectorSettings.model_fields.items()
     }
-    assert listed == variables - {name.upper() for name in config_keys(ProspectorSettings).values()}
+    config = {name.upper() for name in config_keys(ProspectorSettings).values()}
+    # Other agents list their secrets there too.
+    assert variables - config <= listed
+    assert not listed & config
 
 
 def test_values_come_from_conf_unless_the_environment_sets_them(

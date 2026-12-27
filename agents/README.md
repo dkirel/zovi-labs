@@ -2,6 +2,14 @@
 
 Agentic workflows built with **LangGraph**, one folder per agent.
 
+| Folder     | Purpose                                                                             |
+|------------|-------------------------------------------------------------------------------------|
+| `<name>/`  | One agent: its graph, prompts, tables and tests                                     |
+| `common/`  | [`agents_common`](common/README.md): model calls, tracing, database, checkpoints    |
+| `conf/`    | The config of every agent                                                           |
+
+Agents never import each other. A test in `common/` checks this.
+
 ## Folder convention (`agents/<name>/`)
 
 | Path        | Purpose                                   |
@@ -45,15 +53,17 @@ All agents share one `conf/` folder, laid out like Kedro's:
 
 ## Adding an agent
 
-1. Create `agents/<name>/` with its own `pyproject.toml` (Python 3.11+, src layout or flat,
-   depending on `langgraph` and, if needed, `workflows_shared` via
-   `[tool.uv.sources] workflows_shared = { workspace = true }`).
+1. Create `agents/<name>/` with its own `pyproject.toml` (Python 3.11+, code in `src/<package>/`,
+   depending on `langgraph` and `agents_common` via
+   `[tool.uv.sources] agents_common = { workspace = true }`).
 2. Register it in the root `pyproject.toml` under `[tool.uv.workspace].members`
-   (e.g. `"agents/<name>"`), then run `make setup`.
+   (e.g. `"agents/<name>"`), add the package to `known-first-party`, then run `make setup`.
 3. Add a README (what it does, how to run it, how to test it) and a CI path filter
-   in `.github/workflows/ci.yml`.
+   in `.github/workflows/ci.yml` that includes `agents/common/**`.
 4. Put its config in `conf/base/<name>/`, and its settings in a subclass of
-   `workflows_shared.settings.Settings`.
+   `agents_common.settings.AgentSettings`.
+5. Set up model calls, the call log and tracing as described in
+   [`common/README.md`](common/README.md#model-calls-in-a-new-agent).
 
 ## Current agents
 

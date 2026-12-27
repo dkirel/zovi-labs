@@ -12,6 +12,9 @@ from typing import Any
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from agents_common.llm.costs import CostMeter
+from agents_common.llm.errors import BudgetExceededError, InvalidAnswerError
+from agents_common.llm.gateway import CallContext
 from prospector.db.models import Brand, Brief, Claim, Document, Run, Scorecard
 from prospector.db.queries import (
     brand_of_run,
@@ -26,9 +29,6 @@ from prospector.db.results import (
     store_verdict,
 )
 from prospector.evidence.pack import EvidencePack, load_pack
-from prospector.llm.costs import CostMeter, spent_so_far
-from prospector.llm.errors import BudgetExceededError, InvalidAnswerError
-from prospector.llm.gateway import CallContext
 from prospector.services import Services
 from prospector.state import ProspectorState, Stage
 from prospector.status import transition
@@ -337,7 +337,7 @@ class Nodes:
 
     def _context(self, state: ProspectorState, stage: str) -> CallContext:
         run_id = _run_id(state)
-        spent = spent_so_far(self._services.sessions, run_id)
+        spent = self._services.gateway.log.spent(run_id)
         candidate = CostMeter("candidate", self._policy.budgets.candidate_total_usd, spent)
         return CallContext(run_id=run_id, stage=stage, meters=(candidate,))
 
@@ -345,7 +345,7 @@ class Nodes:
         """Research calls also count against their stage, and are never shared between runs."""
         stage = state["stage"]
         base = self._context(state, stage)
-        spent = spent_so_far(self._services.sessions, _run_id(state), stage)
+        spent = self._services.gateway.log.spent(_run_id(state), stage)
         meter = CostMeter("stage", self._policy.budgets.of_stage(stage).usd, spent)
         return replace(base, meters=(meter, *base.meters), scope=f"{state['run_id']}:{stage}")
 

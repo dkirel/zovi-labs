@@ -5,11 +5,11 @@ from __future__ import annotations
 from collections.abc import Callable, Collection, Mapping
 from typing import Any
 
+from agents_common.prompting import sections, untrusted
+from agents_common.schemas import StrictModel
 from prospector.config import FocusConfig, RecommendationPolicy
 from prospector.evidence.pack import EvidencePack
 from prospector.evidence.render import render_claims, render_conflicts
-from prospector.prompting import sections, untrusted
-from prospector.schemas import StrictModel
 
 MAX_QUESTIONS = 3
 MAX_POINTS = 4

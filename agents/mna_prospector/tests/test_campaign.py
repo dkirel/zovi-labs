@@ -30,13 +30,24 @@ from prospector_world import (
 )
 from sqlalchemy import func, select, text
 
-from prospector.db.models import Brand, BrandPlace, Candidate, Claim, Lead, ModelCall, Place, Run
-from prospector.db.session import SessionFactory, driver_url, make_engine, make_session_factory
+from agents_common.checkpoints import postgres_checkpointer
+from agents_common.db import SessionFactory, driver_url, make_engine, make_session_factory
+from agents_common.llm.call_log import request_key
+from agents_common.llm.errors import ProviderAmbiguousError, ProviderSetupError
+from agents_common.llm.provider import ProviderRequest
+from prospector.db.models import (
+    SCHEMA,
+    Brand,
+    BrandPlace,
+    Candidate,
+    Claim,
+    Lead,
+    ModelCall,
+    Place,
+    Run,
+)
 from prospector.discovery.run import discover
-from prospector.graph import build_graph, postgres_checkpointer
-from prospector.llm.call_log import request_key
-from prospector.llm.errors import ProviderAmbiguousError, ProviderSetupError
-from prospector.llm.provider import ProviderRequest
+from prospector.graph import build_graph
 from prospector.report.build import build_report
 from prospector.report.models import LeadRecord
 from prospector.report.write import write_report
@@ -511,7 +522,7 @@ def postgres_sessions() -> Iterator[SessionFactory]:
     command.upgrade(config, "head")
     # Fails when the models and the migrations have drifted apart.
     command.check(config)
-    engine = make_engine(url)
+    engine = make_engine(url, SCHEMA)
     yield make_session_factory(engine)
     with engine.begin() as connection:
         connection.execute(text("DROP TABLE IF EXISTS prospector.checkpoint_migrations, "
@@ -525,7 +536,7 @@ def postgres_sessions() -> Iterator[SessionFactory]:
 def test_campaign_on_postgres(postgres_sessions: SessionFactory, places_file: str) -> None:
     provider, web = dining_world()
     services = make_services(postgres_sessions, provider, web)
-    with postgres_checkpointer(os.environ["TEST_DATABASE_URL"]) as saver:
+    with postgres_checkpointer(os.environ["TEST_DATABASE_URL"], SCHEMA) as saver:
         leads = _run_campaign(services, build_graph(services, saver), places_file)
     _check_campaign(services, leads)
     with postgres_sessions() as session:

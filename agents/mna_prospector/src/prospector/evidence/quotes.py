@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from prospector.utils.text import normalize_text
+from agents_common.utils.text import normalize_text
 
 MIN_QUOTE_CHARS = 12
 MAX_QUOTE_CHARS = 1200

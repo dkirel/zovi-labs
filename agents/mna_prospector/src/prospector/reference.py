@@ -15,15 +15,15 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from agents_common.db import SessionFactory
+from agents_common.schemas import StrictModel
+from agents_common.utils.urls import registrable_domain
 from prospector.config import ResolvedConfig, SourcesConfig
 from prospector.db.models import ReferenceSet
-from prospector.db.session import SessionFactory
 from prospector.resolve.match import MAX_SHARED_HOST_NAME_SHARE, Chain, ChainIndex, name_share
 from prospector.resolve.normalize import normalize_name
-from prospector.schemas import StrictModel
 from prospector.sources.overture import Region, query_domains, query_region
 from prospector.sources.technologies import Technology, download_technologies
-from prospector.utils.urls import registrable_domain
 from workflows_shared.logging import get_logger
 
 logger = get_logger(__name__)

@@ -16,16 +16,16 @@ from typing import Any
 import httpx
 import shapely
 
+from agents_common.db import SessionFactory, make_engine, make_session_factory
+from agents_common.llm.costs import CostMeter
+from agents_common.llm.provider import ProviderReply, ProviderRequest, Usage
+from agents_common.web.fetch import Fetcher
 from prospector.config import ResolvedConfig, load_config
-from prospector.db.models import Base
-from prospector.db.session import SessionFactory, make_engine, make_session_factory
-from prospector.llm.costs import CostMeter
-from prospector.llm.gateway import ModelGateway
-from prospector.llm.provider import ProviderReply, ProviderRequest, Usage
+from prospector.db.models import SCHEMA, Base
+from prospector.llm import make_gateway
 from prospector.reference import DomainUse, ReferenceData, build_reference
-from prospector.services import Services
+from prospector.services import AGENT_NAME, Services
 from prospector.sources.documents import DocumentStore
-from prospector.sources.fetch import Fetcher
 from prospector.sources.overture import Region
 from prospector.sources.technologies import Technology
 
@@ -269,8 +269,8 @@ class Web:
 
 
 def make_sessions(path: Path) -> SessionFactory:
-    engine = make_engine(f"sqlite:///{path}")
-    Base.metadata.create_all(engine.execution_options(schema_translate_map={"prospector": None}))
+    engine = make_engine(f"sqlite:///{path}", SCHEMA)
+    Base.metadata.create_all(engine.execution_options(schema_translate_map={SCHEMA: None}))
     return make_session_factory(engine)
 
 
@@ -301,6 +301,7 @@ def make_services(
     config = config or load_config("diners", FIXTURE_CONFIG)
     fetcher = Fetcher(
         config.sources.fetch,
+        agent_name=AGENT_NAME,
         transport=httpx.MockTransport(web),
         resolver=lambda host: ["93.184.216.34"],
         sleep=lambda seconds: None,
@@ -308,7 +309,7 @@ def make_services(
     return Services(
         config=config,
         sessions=sessions,
-        gateway=ModelGateway(provider, sessions, config.models, CostMeter("command", max_cost)),
+        gateway=make_gateway(provider, sessions, config.models, CostMeter("command", max_cost)),
         documents=DocumentStore(fetcher, sessions, config.sources.fetch.cache_days, lambda: NOW),
         reference=reference or make_reference(config),
         now=lambda: NOW,

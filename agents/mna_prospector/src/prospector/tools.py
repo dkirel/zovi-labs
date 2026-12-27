@@ -12,22 +12,22 @@ from typing import Any, Literal
 from pydantic import Field, ValidationError
 from sqlalchemy import select
 
+from agents_common.llm.errors import ModelCallError
+from agents_common.llm.gateway import CallContext
+from agents_common.prompting import untrusted
+from agents_common.schemas import StrictModel
+from agents_common.utils.urls import host_of, registrable_domain
+from agents_common.web.fetch import FetchBlockedError, FetchFailedError
+from agents_common.web.page import Page
 from prospector.config import Budget
 from prospector.db.models import Brand, Claim, Document
 from prospector.evidence.pack import is_company_page, short_id
 from prospector.evidence.quotes import quote_problem
 from prospector.evidence.render import render_page
 from prospector.evidence.types import ClaimType, SourceClass, TemporalKind, claim_identity
-from prospector.llm.errors import ModelCallError
-from prospector.llm.gateway import CallContext
-from prospector.prompting import untrusted
-from prospector.schemas import StrictModel
 from prospector.services import Services
-from prospector.sources.fetch import FetchBlockedError, FetchFailedError
-from prospector.sources.page import Page
 from prospector.state import ProspectorState
 from prospector.techstack import scan_report
-from prospector.utils.urls import host_of, registrable_domain
 
 MAX_PAGE_CHARS = 18_000
 MAX_LINKS_SHOWN = 40

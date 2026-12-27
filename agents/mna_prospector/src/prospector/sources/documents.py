@@ -7,12 +7,12 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import select
 
+from agents_common.db import SessionFactory
+from agents_common.utils.text import sha256_hex
+from agents_common.utils.urls import normalize_url
+from agents_common.web.fetch import Fetcher
+from agents_common.web.page import Page
 from prospector.db.models import Document
-from prospector.db.session import SessionFactory
-from prospector.sources.fetch import Fetcher
-from prospector.sources.page import Page
-from prospector.utils.text import sha256_hex
-from prospector.utils.urls import normalize_url
 
 
 class DocumentStore:

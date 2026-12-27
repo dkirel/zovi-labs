@@ -8,7 +8,7 @@
 #   - App:              "apps/<name>"
 # Each member needs its own pyproject.toml. Then run `make setup` and add a
 # path filter for it in .github/workflows/ci.yml.
-members = ["shared", "pipelines", "agents/mna_prospector"]
+members = ["shared", "pipelines", "agents/common", "agents/mna_prospector"]
 
 [dependency-groups]
 dev = [
@@ -45,7 +45,7 @@ select = [
 extend-ignore-names = ["X", "X_*"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["workflows_shared", "ml_pipelines", "prospector"]
+known-first-party = ["workflows_shared", "agents_common", "ml_pipelines", "prospector"]
 
 # ---------------------------------------------------------------- pyright
 [tool.pyright]
