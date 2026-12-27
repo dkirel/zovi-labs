@@ -21,6 +21,10 @@ venv/
 .env.*
 !.env.example
 
+# One person's own settings
+agents/conf/local/**
+!agents/conf/local/.gitkeep
+
 # Data and experiment tracking
 data/
 mlruns/

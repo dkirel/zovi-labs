@@ -5,8 +5,12 @@ Only move code here once at least two projects need it.
 
 ## Modules
 
-- `workflows_shared.settings`: `Settings` (pydantic-settings), reads from `.env` and the environment.
-- `workflows_shared.logging`: `get_logger(name)` with a consistent log format.
+- `workflows_shared.settings`: `Settings` (pydantic-settings). Secrets come from `.env` and
+  everything else from the `settings*.yaml` files in `agents/conf/`; an environment variable overrides
+  both. Subclass it for a
+  project's own settings, and mark each one that is not a secret with `ConfigKey("section.name")`.
+- `workflows_shared.logging`: `get_logger(name)` with a consistent log format, and `set_log_level(level)`
+  to change the level of every logger that did not choose its own.
 
 ## Using it from a project
 

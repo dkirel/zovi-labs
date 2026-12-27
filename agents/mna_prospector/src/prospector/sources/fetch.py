@@ -101,7 +101,7 @@ def _direct_transport(resolver: Resolver) -> httpx.HTTPTransport:
 
 
 class Fetcher:
-    """Fetches one page at a time under the rules in `config/sources.yaml`."""
+    """Fetches one page at a time under the rules in `conf/base/mna_prospector/sources.yaml`."""
 
     def __init__(
         self,

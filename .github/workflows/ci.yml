@@ -39,6 +39,7 @@ jobs:
             prospector:
               - *root
               - 'shared/**'
+              - 'agents/conf/**'
               - 'agents/mna_prospector/**'
 
   lint:

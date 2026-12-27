@@ -1,4 +1,4 @@
-"""Command line interface. Run it from the repo root, where `.env` is read."""
+"""Command line interface. Run it from the repo root, where `.env` and `agents/conf/` are read."""
 
 from __future__ import annotations
 
@@ -38,10 +38,11 @@ from prospector.services import Services, open_services
 from prospector.settings import ProspectorSettings
 from prospector.steps.screen import screen as run_screening
 from prospector.utils.clock import utc_now
+from workflows_shared.logging import set_log_level
 
 app = typer.Typer(no_args_is_help=True, pretty_exceptions_show_locals=False, help=__doc__)
 
-CampaignOption = Annotated[str, typer.Option(help="Campaign name in config/campaigns/.")]
+CampaignOption = Annotated[str, typer.Option(help="Name of a file in campaigns/ in the config.")]
 MaxCostOption = Annotated[float, typer.Option(min=0.01, help="Hard spending limit in USD.")]
 LimitOption = Annotated[int, typer.Option(min=1, help="Businesses to investigate this time.")]
 ConcurrencyOption = Annotated[int, typer.Option(min=1, max=16)]
@@ -59,8 +60,9 @@ OvertureOption = Annotated[
 
 @contextmanager
 def _friendly_errors() -> Iterator[None]:
-    """Show expected problems as one line instead of a traceback."""
+    """Show expected problems as one line instead of a traceback, and logs at the chosen level."""
     try:
+        set_log_level(ProspectorSettings().log_level)
         yield
     except BudgetExceededError:
         typer.echo("Stopped: --max-cost reached. Run the command again to continue.", err=True)

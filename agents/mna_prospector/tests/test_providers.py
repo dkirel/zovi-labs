@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from prospector.config import ModelConfig, load_config
+from prospector.config import DEFAULT_CONFIG_DIR, ModelConfig, load_config
 from prospector.llm.errors import ProviderSetupError
 from prospector.llm.provider import ProviderReply, ProviderRequest
 from prospector.llm.providers import (
@@ -22,7 +22,7 @@ from prospector.llm.providers.pacing import PacedClient
 from prospector.llm.providers.tavily import TavilyClient
 from prospector.settings import ProspectorSettings
 
-CONFIG_DIR = Path(__file__).parents[1] / "config"
+CONFIG_DIR = DEFAULT_CONFIG_DIR
 PROFILES = sorted(path.stem for path in (CONFIG_DIR / "models").glob("*.yaml"))
 REQUEST = ProviderRequest("grade", "m", "v1", "system", [{"role": "user", "content": "x"}], 10)
 
@@ -43,7 +43,7 @@ def test_every_profile_can_be_opened_and_covers_every_role(
 ) -> None:
     models = load_models(profile, monkeypatch)
     make_provider(models, ProspectorSettings())
-    prompts = CONFIG_DIR.parent / "src/prospector/prompts"
+    prompts = Path(__file__).parents[1] / "src/prospector/prompts"
     roles = {path.stem for path in prompts.glob("*.md")}
     assert set(models.roles) == (roles if models.search_tool else roles - {"search"})
     assert set(models.roles.values()) <= set(models.prices)
@@ -108,9 +108,10 @@ def test_native_search_needs_a_provider_that_has_it(monkeypatch: pytest.MonkeyPa
         load_models("gemini", monkeypatch, "other")
 
 
-def test_tavily_is_the_default(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_tavily_is_the_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("PROSPECTOR_WEB_SEARCH")
-    assert ProspectorSettings(_env_file=None).web_search == "tavily"  # pyright: ignore[reportCallIssue]
+    assert ProspectorSettings().web_search == "tavily"
 
 
 def test_pacing_is_shared_by_the_roles_of_one_model() -> None:

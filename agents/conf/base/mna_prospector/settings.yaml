@@ -1,0 +1,31 @@
+# How to run Prospector. What to look for and how to judge it is in the other files here.
+# Put your own values in agents/conf/local/mna_prospector/settings.yaml (git-ignored).
+prospector:
+  models:
+    # A file in models/, next to this one: anthropic or gemini.
+    profile: anthropic
+    # Paid commands stop when prices are older than this. A profile can set a shorter limit.
+    pricing_review_days: 90
+
+  web_search:
+    # Works with any model: tavily, native (the model provider's own, anthropic only) or off.
+    provider: tavily
+
+  # How Prospector introduces itself to the sites it reads. Both are optional.
+  # Set them in conf/local/, to keep contact details out of git.
+  identity:
+    # Every website that is visited sees this.
+    operator_contact: null
+    # For SEC EDGAR. Not used yet.
+    sec_user_agent: null
+
+  # Progress of investigations, so that an interrupted one can resume.
+  checkpoints:
+    # sqlite, or postgres to use DATABASE_URL.
+    backend: sqlite
+    sqlite_path: agents/mna_prospector/data/checkpoints.sqlite
+
+  paths:
+    # Another folder with campaigns, focuses, models and so on. Null: this one and conf/local/.
+    config_dir: null
+    output_dir: agents/mna_prospector/data/reports

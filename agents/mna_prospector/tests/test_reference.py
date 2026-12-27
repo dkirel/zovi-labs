@@ -12,7 +12,7 @@ import shapely
 from prospector_world import FIXTURE_CONFIG, NOW, REGION_BOX, make_sessions
 
 import prospector.reference as reference_module
-from prospector.config import ResolvedConfig, load_config
+from prospector.config import DEFAULT_CONFIG_DIR, ResolvedConfig, load_config
 from prospector.reference import load_reference, sync_reference
 from prospector.sources.technologies import parse_technologies
 
@@ -171,9 +171,9 @@ def test_a_domain_names_a_tool_only_when_it_is_clear_which() -> None:
 def test_no_data_files_are_kept_with_the_code() -> None:
     root = Path(__file__).parents[1]
     kept = [
-        str(path.relative_to(root))
-        for folder in ("config", "src", "migrations")
-        for path in (root / folder).rglob("*")
+        path.name
+        for folder in (DEFAULT_CONFIG_DIR, root / "src", root / "migrations")
+        for path in folder.rglob("*")
         if path.suffix in {".csv", ".geojson", ".json", ".jsonl", ".parquet"}
     ]
     assert kept == []
