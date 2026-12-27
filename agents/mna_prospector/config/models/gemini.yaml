@@ -4,8 +4,9 @@ provider: gemini
 pricing_review_days: 90
 # Free-tier limits differ per project and change without notice: https://aistudio.google.com/rate-limit
 requests_per_minute: 10
-# No `search_tool`: the free tier has no Google Search grounding for this model, so web search is
-# off. Discovery uses map data only, and the investigator works from the business's own links.
+# No `search_tool`: the free tier has no Google Search grounding for this model.
+# Each page that a search finds in `discover` would use up some of the daily quota.
+search_in_discovery: false
 roles:
   extract: gemini-3.5-flash-lite
   screen: gemini-3.5-flash-lite

@@ -272,4 +272,7 @@ def test_unused_request_fields_do_not_change_the_key() -> None:
             "messages": [{"role": "user", "content": "x"}], "max_tokens": 10, "scope": "s",
     }  # fmt: skip
     assert request_key(REQUEST, "s") == sha256_hex(json.dumps(body, sort_keys=True))
+    native = replace(REQUEST, search=SearchRequest("web_search_1", "US"))
+    searching = {**body, "search": {"tool_version": "web_search_1", "country": "US"}}
+    assert request_key(native, "s") == sha256_hex(json.dumps(searching, sort_keys=True))
     assert request_key(replace(REQUEST, effort="low"), "s") != request_key(REQUEST, "s")

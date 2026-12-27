@@ -9,9 +9,17 @@ import pytest
 from prospector.config import ModelConfig, load_config
 from prospector.llm.errors import ProviderSetupError
 from prospector.llm.provider import ProviderReply, ProviderRequest
-from prospector.llm.providers import PROVIDERS, api_key, make_provider
+from prospector.llm.providers import (
+    PROVIDERS,
+    SEARCH_PROVIDERS,
+    api_key,
+    make_provider,
+    make_search_provider,
+    require_search_key,
+)
 from prospector.llm.providers.anthropic import AnthropicClient
 from prospector.llm.providers.pacing import PacedClient
+from prospector.llm.providers.tavily import TavilyClient
 from prospector.settings import ProspectorSettings
 
 CONFIG_DIR = Path(__file__).parents[1] / "config"
@@ -19,8 +27,13 @@ PROFILES = sorted(path.stem for path in (CONFIG_DIR / "models").glob("*.yaml"))
 REQUEST = ProviderRequest("grade", "m", "v1", "system", [{"role": "user", "content": "x"}], 10)
 
 
-def load_models(profile: str, monkeypatch: pytest.MonkeyPatch) -> ModelConfig:
+def load_models(
+    profile: str, monkeypatch: pytest.MonkeyPatch, web_search: str | None = None
+) -> ModelConfig:
+    """Load a profile, by default with the search of its provider if it has one."""
+    can_search = PROVIDERS[profile].can_search
     monkeypatch.setenv("PROSPECTOR_MODEL_PROFILE", profile)
+    monkeypatch.setenv("PROSPECTOR_WEB_SEARCH", web_search or ("native" if can_search else "off"))
     return load_config("v1", CONFIG_DIR).models
 
 
@@ -48,7 +61,7 @@ def test_the_profile_setting_picks_the_provider(monkeypatch: pytest.MonkeyPatch)
 
 
 def test_every_provider_has_a_key_setting(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name, spec in PROVIDERS.items():
+    for name, spec in (PROVIDERS | SEARCH_PROVIDERS).items():
         monkeypatch.setenv(spec.key_setting.upper(), f"{name}-key")
         assert api_key(name, ProspectorSettings()) == f"{name}-key"
 
@@ -60,6 +73,44 @@ def test_profiles_that_cannot_work_are_refused(monkeypatch: pytest.MonkeyPatch) 
         make_provider(models.model_copy(update={"provider": "other"}), settings)
     with pytest.raises(ValueError, match="cannot search"):
         make_provider(models.model_copy(update={"provider": "gemini"}), settings)
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_tavily_works_with_every_profile(profile: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TAVILY_API_KEY", "")
+    models = load_models(profile, monkeypatch, "tavily")
+    assert models.search_tool and models.search_tool.provider == "tavily"
+    make_provider(models, ProspectorSettings())
+    assert isinstance(make_search_provider(models, ProspectorSettings()), TavilyClient)
+    with pytest.raises(ProviderSetupError, match="TAVILY_API_KEY"):
+        require_search_key(models, ProspectorSettings())
+    monkeypatch.setenv("TAVILY_API_KEY", "key")
+    require_search_key(models, ProspectorSettings())
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_web_search_can_be_off_with_every_profile(
+    profile: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    models = load_models(profile, monkeypatch, "off")
+    assert models.search_tool is None
+    assert make_search_provider(models, ProspectorSettings()) is None
+    require_search_key(models, ProspectorSettings())
+
+
+def test_native_search_needs_a_provider_that_has_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    claude = load_models("anthropic", monkeypatch, "native")
+    assert claude.search_tool and claude.search_tool.provider is None
+    assert make_search_provider(claude, ProspectorSettings()) is None
+    with pytest.raises(ValueError, match="no web search of its own"):
+        load_models("gemini", monkeypatch, "native")
+    with pytest.raises(ValueError, match="missing Prospector config file"):
+        load_models("gemini", monkeypatch, "other")
+
+
+def test_tavily_is_the_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("PROSPECTOR_WEB_SEARCH")
+    assert ProspectorSettings(_env_file=None).web_search == "tavily"  # pyright: ignore[reportCallIssue]
 
 
 def test_pacing_is_shared_by_the_roles_of_one_model() -> None:

@@ -38,7 +38,7 @@ Pages that need JavaScript to show their text are not rendered, so some modern s
 Run everything from the repository root.
 
 1. `make setup`
-2. `cp .env.example .env`, then set `DATABASE_URL` and the key of your model provider: `ANTHROPIC_API_KEY`, or see [Switch models](#switch-models). For the local database below, use `postgresql://user:password@localhost:5432/zovi`.
+2. `cp .env.example .env`, then set `DATABASE_URL` and the key of your model provider: `ANTHROPIC_API_KEY`, or see [Switch models](#switch-models). Web search needs `TAVILY_API_KEY`, or another choice under [Web search](#web-search). For the local database below, use `postgresql://user:password@localhost:5432/zovi`.
 3. `docker compose -f deploy/docker-compose.yml up -d postgres`
 4. `make prospector-migrate`
 5. `uv run prospector sync` fetches the reference data described below. It is free and takes a few minutes the first time.
@@ -85,20 +85,34 @@ This discovers, screens and investigates, then writes the report to `agents/mna_
 
 `PROSPECTOR_MODEL_PROFILE` in `.env` names a file in `config/models/`. That file sets the provider, the model for each role, prices and limits.
 
-| Profile | Provider | Web search | Use it for |
-|---|---|---|---|
-| `anthropic` (default) | Anthropic SDK | yes | Real research |
-| `gemini` | Gemini, through LangChain | no | Cheap checks that the workflow runs |
+| Profile | Provider | Use it for |
+|---|---|---|
+| `anthropic` (default) | Anthropic SDK | Real research |
+| `gemini` | Gemini, through LangChain | Demos, and cheap checks that the workflow runs |
 
-To test on Gemini's free tier, create a key in [Google AI Studio](https://aistudio.google.com/apikey), then set `GOOGLE_API_KEY` and `PROSPECTOR_MODEL_PROFILE=gemini`. Run `make test-live`: it sends real requests, but reads only made-up web pages.
+To test on Gemini's free tier, create a key in [Google AI Studio](https://aistudio.google.com/apikey), then set `GOOGLE_API_KEY` and `PROSPECTOR_MODEL_PROFILE=gemini`. For web search, see [below](#web-search). Run `make test-live`: it sends real requests, including one web search unless search is off, but reads only made-up web pages.
 
 - **Data:** Google may use free-tier content to improve its products, and people may read it. Do not research confidential targets with it.
 - **Quota:** the free tier limits requests per minute and per day. The profile paces requests, and a run that uses up the day's quota pauses. Run the same command again the next day.
 - **Cost:** reported costs use the paid rates, although the free tier charges nothing. `--max-cost` therefore still protects you if billing is on.
-- **Web search:** Google Search grounding needs a billed project, so it is off. `discover` uses map data only, and the investigator starts from the business's own site.
+- **Discovery:** `discover` uses map data only, because every page that a search finds costs a Gemini request. Set `search_in_discovery: true` in the profile to search there too.
 - **Mixed results:** screening verdicts and claims are stored per campaign, not per model. Use a separate `DATABASE_URL` and `PROSPECTOR_SQLITE_CHECKPOINT_PATH` for test runs, so that they do not end up in real briefs.
 
 To add another provider, follow the steps in `src/prospector/llm/providers/__init__.py`.
+
+## Web search
+
+The investigator has a `web_search` tool, and `discover` searches for businesses that people write about. `PROSPECTOR_WEB_SEARCH` in `.env` picks who runs the searches. It does not depend on the model.
+
+| Value | Searches with | Needs |
+|---|---|---|
+| `tavily` (default) | [Tavily](https://tavily.com), with any model | `TAVILY_API_KEY`, from [app.tavily.com](https://app.tavily.com) |
+| `native` | The model provider's own search tool | The `anthropic` profile |
+| `off` | Nothing. The investigator does not get the tool, and works from the business's own site and links | |
+
+- **Cost:** a Tavily search uses one credit. The free plan has 1,000 a month. Reported costs use the pay-as-you-go rate in `config/search/tavily.yaml`.
+- **Data:** Tavily receives the search queries, which name the business.
+- **Interruptions:** a command that would search does not start without a key. When the credits run out, the run pauses. To go on without search, set `off` and run the command again.
 
 ## Change the target
 

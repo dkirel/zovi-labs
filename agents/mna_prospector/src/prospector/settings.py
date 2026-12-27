@@ -22,7 +22,12 @@ class ProspectorSettings(Settings):
     model_profile: str = Field(
         default="anthropic", min_length=1, validation_alias="PROSPECTOR_MODEL_PROFILE"
     )
+    # `off`, `native` for the model provider's own search, or a file in `config/search/`.
+    web_search: str = Field(
+        default="tavily", min_length=1, validation_alias="PROSPECTOR_WEB_SEARCH"
+    )
     google_api_key: SecretStr | None = None
+    tavily_api_key: SecretStr | None = None
     checkpointer: Literal["sqlite", "postgres"] = Field(
         default="sqlite", validation_alias="PROSPECTOR_CHECKPOINTER"
     )

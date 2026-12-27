@@ -16,12 +16,12 @@ from prospector_world import FIXTURE_CONFIG, GOOD, dining_world, make_services, 
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from prospector.config import load_config
+from prospector.config import ModelConfig, ResolvedConfig, load_config
 from prospector.db.models import ModelCall
 from prospector.graph import build_graph
 from prospector.llm.costs import CostMeter
 from prospector.llm.gateway import CallContext, ModelGateway
-from prospector.llm.providers import api_key, make_provider
+from prospector.llm.providers import api_key, make_provider, make_search_provider
 from prospector.runner import execute_run, queue_url, start_run
 from prospector.services import Services
 from prospector.settings import ProspectorSettings
@@ -29,7 +29,6 @@ from prospector.tools import tool_definitions
 
 pytestmark = pytest.mark.live
 
-CONFIG_DIR = Path(__file__).parents[1] / "config"
 MAX_COST_USD = 1.0
 
 
@@ -39,17 +38,21 @@ class Verdict(BaseModel):
 
 
 @pytest.fixture
-def services(tmp_path: Path, chosen_profile: str, monkeypatch: pytest.MonkeyPatch) -> Services:
+def diners_config() -> ResolvedConfig:
+    """Loaded before `chosen_models` changes the settings, which the fixture config cannot meet."""
+    return load_config("diners", FIXTURE_CONFIG)
+
+
+@pytest.fixture
+def services(tmp_path: Path, diners_config: ResolvedConfig, chosen_models: ModelConfig) -> Services:
     """The fixture campaign and its made-up web pages, answered by the real models."""
     settings = ProspectorSettings()
-    config = load_config("diners", FIXTURE_CONFIG)
-    monkeypatch.setenv("PROSPECTOR_MODEL_PROFILE", chosen_profile)
-    models = load_config("v1", CONFIG_DIR).models
+    models = chosen_models
     if not api_key(models.provider, settings):
         pytest.fail(f"set the API key for {models.provider} in .env to run live tests")
     # Searching the real web for made-up businesses would find nothing.
     models.search_tool = None
-    config = config.model_copy(update={"models": models})
+    config = diners_config.model_copy(update={"models": models})
     sessions = make_sessions(tmp_path / "app.db")
     fake, web = dining_world()
     meter = CostMeter("command", MAX_COST_USD)
@@ -57,6 +60,24 @@ def services(tmp_path: Path, chosen_profile: str, monkeypatch: pytest.MonkeyPatc
         make_services(sessions, fake, web, config=config),
         gateway=ModelGateway(make_provider(models, settings), sessions, models, meter),
     )
+
+
+def test_a_web_search(tmp_path: Path, chosen_models: ModelConfig) -> None:
+    models = chosen_models
+    settings = ProspectorSettings()
+    if models.search_tool is None:
+        pytest.skip("web search is off")
+    searcher = models.search_tool.provider or models.provider
+    if not api_key(searcher, settings):
+        pytest.fail(f"set the API key for {searcher} in .env to run live tests")
+    gateway = ModelGateway(
+        make_provider(models, settings),
+        make_sessions(tmp_path / "app.db"),
+        models,
+        CostMeter("command", MAX_COST_USD),
+        make_search_provider(models, settings),
+    )
+    assert gateway.search("Overture Maps Foundation", "US", CallContext())
 
 
 def test_a_structured_answer(services: Services) -> None:
