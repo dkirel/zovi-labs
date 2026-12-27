@@ -3,7 +3,7 @@
 # drop source packages named `data`. Add new data roots here as projects appear.
 **/.venv
 **/__pycache__
-.env
+**/.env*
 .git
 pipelines/conf/local/*
 !pipelines/conf/local/.gitkeep
