@@ -91,8 +91,8 @@ def check_pricing(models: ModelConfig, review_days: int, today: date) -> None:
         problems.append(f"search tool: price is older than {review_days} days")
     if problems:
         raise PricingError(
-            "Check the profile in config/models/ against the official pricing pages. "
-            + "; ".join(problems)
+            "Check the profile in agents/conf/base/mna_prospector/models/ against the official "
+            "pricing pages. " + "; ".join(problems)
         )
 
 

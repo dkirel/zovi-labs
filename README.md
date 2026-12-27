@@ -31,8 +31,9 @@ make setup             # install all packages, dev tools and pre-commit hooks
 make test              # run the test suite
 ```
 
-Secrets go in `.env`. All other settings are in [`config.yaml`](config.yaml), grouped by project and
-topic. An environment variable overrides either file.
+Secrets go in `.env`. Other settings are in Kedro-style `conf/` folders:
+[`agents/conf/`](agents/README.md#configuration) and `pipelines/conf/`. In both, `base/` is committed
+and your own values go in the git-ignored `local/`.
 
 Other commands: `make lint` (ruff + pyright) and `make fmt` (format and auto-fix).
 

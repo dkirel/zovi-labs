@@ -7,6 +7,8 @@
 .git
 pipelines/conf/local/*
 !pipelines/conf/local/.gitkeep
+agents/conf/local/*
+!agents/conf/local/.gitkeep
 pipelines/data
 pipelines/mlruns
 pipelines/mlartifacts

@@ -83,7 +83,7 @@ class TavilyClient:
             if status in _USED_UP_STATUS:
                 raise ProviderSetupError(
                     "Tavily's search credits are used up; wait for them to renew, or set "
-                    "prospector.web_search.provider: off in config.yaml to go on without it"
+                    "prospector.web_search.provider: off in settings.yaml to go on without it"
                 )
             busy = status == 429 or status >= 500
             if not busy or attempt == self._max_attempts:

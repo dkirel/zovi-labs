@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from prospector.config import ModelConfig, load_config
+from prospector.config import DEFAULT_CONFIG_DIR, ModelConfig, load_config
 from prospector.llm.errors import ProviderSetupError
 from prospector.llm.provider import ProviderReply, ProviderRequest
 from prospector.llm.providers import (
@@ -22,7 +22,7 @@ from prospector.llm.providers.pacing import PacedClient
 from prospector.llm.providers.tavily import TavilyClient
 from prospector.settings import ProspectorSettings
 
-CONFIG_DIR = Path(__file__).parents[1] / "config"
+CONFIG_DIR = DEFAULT_CONFIG_DIR
 PROFILES = sorted(path.stem for path in (CONFIG_DIR / "models").glob("*.yaml"))
 REQUEST = ProviderRequest("grade", "m", "v1", "system", [{"role": "user", "content": "x"}], 10)
 
@@ -43,7 +43,7 @@ def test_every_profile_can_be_opened_and_covers_every_role(
 ) -> None:
     models = load_models(profile, monkeypatch)
     make_provider(models, ProspectorSettings())
-    prompts = CONFIG_DIR.parent / "src/prospector/prompts"
+    prompts = Path(__file__).parents[1] / "src/prospector/prompts"
     roles = {path.stem for path in prompts.glob("*.md")}
     assert set(models.roles) == (roles if models.search_tool else roles - {"search"})
     assert set(models.roles.values()) <= set(models.prices)

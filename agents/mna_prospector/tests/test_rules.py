@@ -9,7 +9,7 @@ import pytest
 import shapely
 from prospector_world import REGION_BOX, make_reference
 
-from prospector.config import load_config
+from prospector.config import DEFAULT_CONFIG_DIR, load_config
 from prospector.db.models import Candidate
 from prospector.reference import DomainUse, build_reference
 from prospector.resolve.match import (
@@ -24,7 +24,7 @@ from prospector.status import TRANSITIONS, InvalidTransitionError, transition
 from prospector.steps.priority import QueueItem, gate_questions, investigation_order, open_questions
 
 ROOT = Path(__file__).parents[1]
-CONFIG = load_config("v1", ROOT / "config")
+CONFIG = load_config("v1", DEFAULT_CONFIG_DIR)
 FIXTURE = load_config("diners", Path(__file__).parent / "fixtures" / "config")
 
 

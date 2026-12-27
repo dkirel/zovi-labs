@@ -1,9 +1,9 @@
-"""Application settings: secrets from `.env`, everything else from `config.yaml`."""
+"""Application settings: secrets from `.env`, everything else from a Kedro-style conf folder."""
 
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, ClassVar
 
 import yaml
 from pydantic import SecretStr
@@ -16,12 +16,10 @@ from pydantic_settings import (
     SettingsError,
 )
 
-CONFIG_FILE = Path("config.yaml")
-
 
 @dataclass(frozen=True)
 class ConfigKey:
-    """Marks a setting that is not a secret, with its place in `config.yaml`: `section.name`."""
+    """Marks a setting that is not a secret. Its place in the files is `section.name`."""
 
     path: str
 
@@ -29,10 +27,13 @@ class ConfigKey:
 class Settings(BaseSettings):
     """Settings shared by every project.
 
-    Environment variables come first, then `.env` for secrets and `config.yaml` for fields with a
-    `ConfigKey`. Both files are read from the current working directory. Keep `.env.example` and
-    `config.yaml` in sync with these fields.
+    Environment variables come first. Then secrets come from `.env`, and fields with a `ConfigKey`
+    from the `settings*.yaml` files in `conf_dir`: `local/` (git-ignored) wins over `base/`. All
+    are read from the current working directory. Keep `.env.example` and `base/` in sync with these
+    fields.
     """
+
+    conf_dir: ClassVar[Path] = Path("agents/conf")
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -64,13 +65,13 @@ class Settings(BaseSettings):
     ) -> tuple[PydanticBaseSettingsSource, ...]:
         keys = config_keys(settings_cls)
         if isinstance(dotenv_settings, DotEnvSettingsSource):
-            _refuse_config_in_dotenv(keys, dotenv_settings)
-        config = InitSettingsSource(settings_cls, _read_config(keys))
+            _refuse_config_in_dotenv(keys, dotenv_settings, cls.conf_dir)
+        config = InitSettingsSource(settings_cls, _read_conf(keys, cls.conf_dir))
         return init_settings, env_settings, dotenv_settings, config, file_secret_settings
 
 
 def config_keys(settings_cls: type[BaseSettings]) -> dict[str, str]:
-    """The settings kept in `config.yaml`: each place in the file, and its environment variable."""
+    """The settings that are not secrets: each place in the files, and its environment variable."""
     return {
         marker.path: str(field.validation_alias or name)
         for name, field in settings_cls.model_fields.items()
@@ -90,8 +91,10 @@ def flatten(config: dict[str, Any], prefix: str = "") -> dict[str, Any]:
     return values
 
 
-def _refuse_config_in_dotenv(keys: dict[str, str], dotenv: DotEnvSettingsSource) -> None:
-    """Otherwise a line left in `.env` would silently win over `config.yaml`, or be ignored."""
+def _refuse_config_in_dotenv(
+    keys: dict[str, str], dotenv: DotEnvSettingsSource, conf_dir: Path
+) -> None:
+    """Otherwise a line left in `.env` would silently win over the conf folder, or be ignored."""
     moved = [
         f"{variable.upper()} (now {path})"
         for path, variable in keys.items()
@@ -99,21 +102,50 @@ def _refuse_config_in_dotenv(keys: dict[str, str], dotenv: DotEnvSettingsSource)
     ]
     if moved:
         raise SettingsError(
-            f".env is for secrets only; move these settings to {CONFIG_FILE}: {', '.join(moved)}"
+            f".env is for secrets only; move these to a settings.yaml in {conf_dir / 'local'}, or "
+            f"in {conf_dir / 'base'} to change them for everyone: {', '.join(moved)}"
         )
 
 
-def _read_config(keys: dict[str, str]) -> dict[str, Any]:
-    """Read the values in `config.yaml`, by environment variable name. Null means the default."""
-    if not CONFIG_FILE.is_file():
-        return {}
-    try:
-        config = yaml.safe_load(CONFIG_FILE.read_text(encoding="utf-8")) or {}
-    except yaml.YAMLError as error:
-        raise SettingsError(f"invalid YAML in {CONFIG_FILE}: {error}") from error
-    if not isinstance(config, dict):
-        raise SettingsError(f"{CONFIG_FILE} must contain a YAML mapping")
-    # Other projects' sections are not known here, so only check the sections of these settings.
+def _read_conf(keys: dict[str, str], conf_dir: Path) -> dict[str, Any]:
+    """Read `base` and then `local`, by environment variable name. Null means the default.
+
+    A mistake is an error, so that a mistyped name does not silently leave a default in place.
+    """
+    base_dir, local_dir = conf_dir / "base", conf_dir / "local"
+    base, local = _read_settings_files(base_dir), _read_settings_files(local_dir)
+    # Other projects' sections are not known here. So this project's have to be in `base`, and
+    # `local` can only use sections that `base` has.
+    sections = {path.split(".")[0] for path in keys}
+    if base is not None and (missing := sorted(sections - base.keys())):
+        raise SettingsError(f"missing sections in {base_dir}: {', '.join(missing)}")
+    base, local = base or {}, local or {}
+    if other := sorted(map(str, local.keys() - base.keys() - sections)):
+        raise SettingsError(f"unknown sections in {local_dir}: {', '.join(other)}")
+    return _known_values(base, keys, base_dir) | _known_values(local, keys, local_dir)
+
+
+def _read_settings_files(folder: Path) -> dict[str, Any] | None:
+    """Join the `settings*` files in a folder and its subfolders, or None if there are none."""
+    files = [file for file in folder.rglob("settings*") if file.suffix in (".yaml", ".yml")]
+    if not files:
+        return None
+    joined: dict[str, Any] = {}
+    for file in sorted(files):
+        try:
+            config = yaml.safe_load(file.read_text(encoding="utf-8")) or {}
+        except yaml.YAMLError as error:
+            raise SettingsError(f"invalid YAML in {file}: {error}") from error
+        if not isinstance(config, dict):
+            raise SettingsError(f"{file} must contain a YAML mapping")
+        if repeated := sorted(map(str, config.keys() & joined.keys())):
+            raise SettingsError(f"{file} repeats sections of another file: {', '.join(repeated)}")
+        joined |= config
+    return joined
+
+
+def _known_values(config: dict[str, Any], keys: dict[str, str], folder: Path) -> dict[str, Any]:
+    """The values in the sections that `keys` covers, by environment variable name."""
     sections = {path.split(".")[0] for path in keys}
     values = {
         path: value for path, value in flatten(config).items() if path.split(".")[0] in sections
@@ -126,7 +158,7 @@ def _read_config(keys: dict[str, str]) -> dict[str, Any]:
         and not (value is None and any(key.startswith(f"{path}.") for key in keys))
     ]
     if unknown:
-        raise SettingsError(f"unknown settings in {CONFIG_FILE}: {', '.join(unknown)}")
+        raise SettingsError(f"unknown settings in {folder}: {', '.join(unknown)}")
     return {keys[path]: value for path, value in values.items() if value is not None}
 
 

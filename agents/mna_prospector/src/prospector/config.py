@@ -19,7 +19,10 @@ Effort = Literal["low", "medium", "high", "xhigh", "max"]
 Strength = Literal["strong", "moderate", "weak"]
 NonEmptyStr = Annotated[str, Field(min_length=1)]
 
-DEFAULT_CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
+CONF_DIR = Path(__file__).resolve().parents[3] / "conf"
+DEFAULT_CONFIG_DIR = CONF_DIR / "base" / "mna_prospector"
+# Git-ignored. Its files add to those in `base`, or change some of their values.
+LOCAL_CONFIG_DIR = CONF_DIR / "local" / "mna_prospector"
 
 
 class ConfigFile(StrictModel):
@@ -205,7 +208,7 @@ class ModelPrice(StrictModel):
 class SearchToolConfig(StrictModel):
     """How to search the web, and what a search costs."""
 
-    # A name from `prospector.llm.providers.SEARCH_PROVIDERS`, in the files of `config/search/`.
+    # A name from `prospector.llm.providers.SEARCH_PROVIDERS`, in the files of `search/`.
     # Without one, the model provider searches with its own tool.
     provider: NonEmptyStr | None = None
     # The version of the model provider's tool, or the search depth of a search provider.
@@ -307,17 +310,32 @@ def _read_yaml(path: Path) -> dict[str, Any]:
     return value
 
 
+def _merge(base: dict[str, Any], changes: dict[str, Any]) -> dict[str, Any]:
+    """Change only the values given, in nested mappings too. A list is replaced as a whole."""
+    merged = base | changes
+    for key in base.keys() & changes.keys():
+        if isinstance(base[key], dict) and isinstance(changes[key], dict):
+            merged[key] = _merge(base[key], changes[key])
+    return merged
+
+
 def load_config(campaign_name: str, config_dir: Path | None = None) -> ResolvedConfig:
     """Load and validate one campaign and its referenced configuration files.
 
     The returned policy is the effective one, with any focus overrides applied. The model profile
-    and its search tool are the ones chosen in the root `config.yaml`.
+    and its search tool are the ones chosen in `settings.yaml`.
+    Files in `conf/local/` change those in `conf/base/`, unless another folder is given.
     """
     settings = ProspectorSettings()
-    root = config_dir or settings.config_dir or DEFAULT_CONFIG_DIR
+    chosen = config_dir or settings.config_dir
+    root = chosen or DEFAULT_CONFIG_DIR
 
     def load(model: type[ConfigFileT], path: str) -> ConfigFileT:
-        return model.model_validate(_read_yaml(root / f"{path}.yaml"))
+        file, local = root / f"{path}.yaml", LOCAL_CONFIG_DIR / f"{path}.yaml"
+        if chosen or not local.is_file():
+            return model.model_validate(_read_yaml(file))
+        base = _read_yaml(file) if file.is_file() else {}
+        return model.model_validate(_merge(base, _read_yaml(local)))
 
     campaign = load(CampaignConfig, f"campaigns/{campaign_name}")
     if campaign.name != campaign_name:
@@ -333,7 +351,7 @@ def load_config(campaign_name: str, config_dir: Path | None = None) -> ResolvedC
         if search_tool is None:
             raise ValueError(
                 f"model profile {settings.model_profile!r} has no web search of its own: "
-                "set prospector.web_search.provider to tavily or off in config.yaml"
+                "set prospector.web_search.provider to tavily or off in settings.yaml"
             )
     else:
         search_tool = load(SearchConfig, f"search/{settings.web_search}").search_tool

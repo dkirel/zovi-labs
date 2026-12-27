@@ -9,7 +9,7 @@ from workflows_shared.settings import ConfigKey, Settings
 
 
 class ProspectorSettings(Settings):
-    """Secrets from `.env`, and the `prospector` section of `config.yaml`.
+    """Secrets from `.env`, and the `prospector` section of the files in `agents/conf/`.
 
     Each `validation_alias` is the environment variable that overrides the setting.
     """
@@ -25,7 +25,7 @@ class ProspectorSettings(Settings):
     pricing_review_days: Annotated[int, ConfigKey("prospector.models.pricing_review_days")] = Field(
         default=90, ge=1, validation_alias="PROSPECTOR_PRICING_REVIEW_DAYS"
     )
-    # `off`, `native` for the model provider's own search, or a file in `config/search/`.
+    # `off`, `native` for the model provider's own search, or a file in `search/`.
     web_search: Annotated[str, ConfigKey("prospector.web_search.provider")] = Field(
         default="tavily", min_length=1, validation_alias="PROSPECTOR_WEB_SEARCH"
     )

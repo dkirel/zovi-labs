@@ -1,4 +1,4 @@
-"""Every model API that a profile in `config/models/` can name.
+"""Every model API that a profile in `conf/base/mna_prospector/models/` can name.
 
 This is the only place that lists providers. A provider is the company or API behind the models, and
 a client is the code that calls it. Providers can share a client, as those behind LangChain do.
@@ -9,12 +9,12 @@ To add a provider that LangChain supports:
 2. Add its key to `settings.py` and the root `.env.example`.
 3. Describe what is special about it in an `Integration`, in a module next to `gemini.py`.
 4. Add it to `PROVIDERS` below.
-5. Add a profile to `config/models/`, with a model for each role and their prices.
-6. Run `make test-live` with `prospector.models.profile` in `config.yaml` set to it.
+5. Add a profile to `conf/base/mna_prospector/models/`, with a model for each role and their prices.
+6. Run `make test-live` with `prospector.models.profile` in `settings.yaml` set to it.
 
 A search provider only runs web searches, and works with every model provider. To add one, write a
 client like `tavily.py`, add its key as above, add it to `SEARCH_PROVIDERS`, and add a file to
-`config/search/`. `prospector.web_search.provider` picks the file.
+`conf/base/mna_prospector/search/`. `prospector.web_search.provider` picks the file.
 """
 
 from __future__ import annotations
@@ -91,7 +91,7 @@ def require_search_key(models: ModelConfig, settings: ProspectorSettings) -> Non
         variable = SEARCH_PROVIDERS[name].key_setting.upper()
         raise ProviderSetupError(
             f"no API key for web search: set {variable} in .env, or "
-            "prospector.web_search.provider: off in config.yaml"
+            "prospector.web_search.provider: off in settings.yaml"
         )
 
 

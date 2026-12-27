@@ -44,7 +44,9 @@ Run everything from the repository root.
 5. `uv run prospector sync` fetches the reference data described below. It is free and takes a few minutes the first time.
 6. `uv run prospector check` confirms the config, prices, database and key without spending anything.
 
-Settings that are not secrets are in the `prospector` section of the root [`config.yaml`](../../config.yaml). `identity.operator_contact` there is optional. If you set it, every website that is visited sees it.
+Config is in [`agents/conf/base/mna_prospector/`](../conf/base/mna_prospector/): `settings.yaml` says how to run, and the other files what to look for and how to judge it. Put your own values in the git-ignored `agents/conf/local/mna_prospector/`, as described in [Configuration](../README.md#configuration). Paths below that start with `conf/` are in `agents/`.
+
+`prospector.identity.operator_contact` is optional, and belongs in `local/`. If you set it, every website that is visited sees it.
 
 ## Run
 
@@ -76,21 +78,21 @@ This discovers, screens and investigates, then writes the report to `agents/mna_
 
 ### Cost and interruptions
 
-- `--max-cost` is a hard limit for the command. A business also has its own limit, $2.50 by default (`config/policy.yaml`).
+- `--max-cost` is a hard limit for the command. A business also has its own limit, $2.50 by default (`conf/base/mna_prospector/policy.yaml`).
 - When the limit is reached, run the same command again to continue. Finished model calls are stored and not paid for twice.
 - A call that was cut off may have been billed, so it is not repeated by itself. `prospector calls` lists it, and `prospector calls --retry <id>` followed by `prospector run --retry-failed` sends it again.
 - Paid commands stop if the prices in the model profile are older than 90 days.
 
 ## Switch models
 
-`prospector.models.profile` in the root `config.yaml` names a file in `config/models/`. That file sets the provider, the model for each role, prices and limits.
+`prospector.models.profile` in `settings.yaml` names a file in `conf/base/mna_prospector/models/`. That file sets the provider, the model for each role, prices and limits.
 
 | Profile | Provider | Use it for |
 |---|---|---|
 | `anthropic` (default) | Anthropic SDK | Real research |
 | `gemini` | Gemini, through LangChain | Demos, and cheap checks that the workflow runs |
 
-To test on Gemini's free tier, create a key in [Google AI Studio](https://aistudio.google.com/apikey), then set `GOOGLE_API_KEY` in `.env` and `prospector.models.profile: gemini` in `config.yaml`. For web search, see [below](#web-search). Run `make test-live`: it sends real requests, including one web search unless search is off, but reads only made-up web pages.
+To test on Gemini's free tier, create a key in [Google AI Studio](https://aistudio.google.com/apikey), then set `GOOGLE_API_KEY` in `.env` and `prospector.models.profile: gemini` in `conf/local/mna_prospector/settings.yaml`. For web search, see [below](#web-search). Run `make test-live`: it sends real requests, including one web search unless search is off, but reads only made-up web pages.
 
 - **Data:** Google may use free-tier content to improve its products, and people may read it. Do not research confidential targets with it.
 - **Quota:** the free tier limits requests per minute and per day. The profile paces requests, and a run that uses up the day's quota pauses. Run the same command again the next day.
@@ -102,7 +104,7 @@ To add another provider, follow the steps in `src/prospector/llm/providers/__ini
 
 ## Web search
 
-The investigator has a `web_search` tool, and `discover` searches for businesses that people write about. `prospector.web_search.provider` in the root `config.yaml` picks who runs the searches. It does not depend on the model.
+The investigator has a `web_search` tool, and `discover` searches for businesses that people write about. `prospector.web_search.provider` in `settings.yaml` picks who runs the searches. It does not depend on the model.
 
 | Value | Searches with | Needs |
 |---|---|---|
@@ -110,13 +112,13 @@ The investigator has a `web_search` tool, and `discover` searches for businesses
 | `native` | The model provider's own search tool | The `anthropic` profile |
 | `off` | Nothing. The investigator does not get the tool, and works from the business's own site and links | |
 
-- **Cost:** a Tavily search uses one credit. The free plan has 1,000 a month. Reported costs use the pay-as-you-go rate in `config/search/tavily.yaml`.
+- **Cost:** a Tavily search uses one credit. The free plan has 1,000 a month. Reported costs use the pay-as-you-go rate in `conf/base/mna_prospector/search/tavily.yaml`.
 - **Data:** Tavily receives the search queries, which name the business.
 - **Interruptions:** a command that would search does not start without a key. When the credits run out, the run pauses. To go on without search, set `off` and run the command again.
 
 ## Change the target
 
-A campaign in `config/campaigns/` joins a focus (sector, gates and rubric) with a geography. Add YAML files for a new sector or place and pass `--campaign <name>`. No code change is needed, and a test runs a second sector and state to prove it. `config/sources.yaml` holds the blocked sites, the data sources and their thresholds. Run `prospector sync` after changing a region or a source.
+A campaign in `conf/base/mna_prospector/campaigns/` joins a focus (sector, gates and rubric) with a geography. Add YAML files for a new sector or place and pass `--campaign <name>`. No code change is needed, and a test runs a second sector and state to prove it. `conf/base/mna_prospector/sources.yaml` holds the blocked sites, the data sources and their thresholds. Run `prospector sync` after changing a region or a source.
 
 ## Reference data
 
@@ -129,7 +131,7 @@ Config holds choices. Facts about the world are not kept in this repository: `pr
 | Shared hosts | Websites that listings with unrelated names share, such as booking tools | Avoid merging unrelated businesses |
 | Website tools | The open [webappanalyzer](https://github.com/enthec/webappanalyzer) catalogue | Name the tools a website uses |
 
-Smaller chains are left to the home-page check. The thresholds are in `config/sources.yaml`.
+Smaller chains are left to the home-page check. The thresholds are in `conf/base/mna_prospector/sources.yaml`.
 
 ## Code map
 

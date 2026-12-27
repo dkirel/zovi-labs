@@ -14,7 +14,7 @@ from prospector_world import FIXTURE_CONFIG, dining_world, make_services, make_s
 from pydantic import BaseModel
 
 import prospector.llm.providers.langchain as langchain_module
-from prospector.config import load_config
+from prospector.config import DEFAULT_CONFIG_DIR, load_config
 from prospector.discovery.report import DiscoveryReport
 from prospector.discovery.search import discover_leads
 from prospector.llm.costs import check_pricing
@@ -31,7 +31,7 @@ from prospector.llm.providers.langchain import Integration, LangChainClient
 from prospector.tools import tool_definitions
 from prospector.utils.clock import utc_now
 
-CONFIG_DIR = Path(__file__).parents[1] / "config"
+CONFIG_DIR = DEFAULT_CONFIG_DIR
 Handler = Callable[[httpx2.Request], httpx2.Response]
 
 

@@ -6,6 +6,12 @@ from pydantic_settings import SettingsError
 from workflows_shared.settings import Settings
 
 
+def write_conf(root: Path, name: str, text: str) -> None:
+    file = root / "agents/conf" / name
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(text, encoding="utf-8")
+
+
 def test_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
     for key in (
@@ -47,7 +53,7 @@ def test_reads_env_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None
 def test_environment_overrides_both_files(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)
     (tmp_path / ".env").write_text("DATABASE_URL=sqlite:///file.db\n", encoding="utf-8")
-    (tmp_path / "config.yaml").write_text("observability: {log_level: DEBUG}\n", encoding="utf-8")
+    write_conf(tmp_path, "base/settings.yaml", "observability: {log_level: DEBUG}\n")
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.delenv("LOG_LEVEL", raising=False)
     settings = Settings()
@@ -62,10 +68,9 @@ def test_environment_overrides_both_files(monkeypatch: pytest.MonkeyPatch, tmp_p
 @pytest.mark.parametrize(
     "config",
     [
-        "",
         "observability:\n",
         "observability: {log_level: null}",
-        "other_project: {anything: 1}",
+        "observability: {}\nother_project: {anything: 1}",
     ],
 )
 def test_what_config_leaves_out_keeps_its_default(
@@ -73,7 +78,7 @@ def test_what_config_leaves_out_keeps_its_default(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("LOG_LEVEL", raising=False)
-    (tmp_path / "config.yaml").write_text(config, encoding="utf-8")
+    write_conf(tmp_path, "base/settings.yaml", config)
 
     assert Settings().log_level == "INFO"
 
@@ -84,6 +89,8 @@ def test_what_config_leaves_out_keeps_its_default(
         ("observability: {log_levle: DEBUG}", "unknown settings.*observability.log_levle"),
         ("observability: {log_levle: null}", "unknown settings.*observability.log_levle"),
         ("observability: DEBUG", "unknown settings.*observability"),
+        ("observabilty: {log_level: DEBUG}", "missing sections in agents/conf/base: observability"),
+        ("", "missing sections in agents/conf/base: observability"),
         ("- a list", "must contain a YAML mapping"),
         ("a: b: c", "invalid YAML"),
     ],
@@ -92,9 +99,45 @@ def test_mistakes_in_config_are_refused(
     config: str, message: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    (tmp_path / "config.yaml").write_text(config, encoding="utf-8")
+    write_conf(tmp_path, "base/settings.yaml", config)
 
     with pytest.raises(SettingsError, match=message):
+        Settings()
+
+
+def test_local_wins_over_base(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.chdir(tmp_path)
+    for key in ("LOG_LEVEL", "MLFLOW_TRACKING_URI"):
+        monkeypatch.delenv(key, raising=False)
+    write_conf(
+        tmp_path,
+        "base/settings.yaml",
+        "observability: {log_level: ERROR, mlflow_tracking_uri: http://shared}\n",
+    )
+    write_conf(tmp_path, "base/other/settings.yaml", "other: {a: 1}\n")
+    write_conf(tmp_path, "local/settings.yml", "observability: {log_level: DEBUG}\nother: {a: 2}\n")
+    settings = Settings()
+    assert (settings.log_level, settings.mlflow_tracking_uri) == ("DEBUG", "http://shared")
+
+    monkeypatch.setenv("LOG_LEVEL", "WARNING")
+    assert Settings().log_level == "WARNING"
+
+    write_conf(tmp_path, "local/settings.yml", "othr: {a: 2}\n")
+    with pytest.raises(SettingsError, match="unknown sections in agents/conf/local: othr"):
+        Settings()
+    write_conf(tmp_path, "local/settings.yml", "observability: {log_levle: DEBUG}\n")
+    with pytest.raises(SettingsError, match="unknown settings in agents/conf/local"):
+        Settings()
+
+
+def test_two_files_cannot_define_the_same_section(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    write_conf(tmp_path, "base/settings.yaml", "observability: {log_level: DEBUG}\n")
+    write_conf(tmp_path, "base/agent/settings.yaml", "observability: {log_level: ERROR}\n")
+
+    with pytest.raises(SettingsError, match="repeats sections of another file: observability"):
         Settings()
 
 

@@ -21,9 +21,9 @@ It is standalone: do not import from or reference any other repository.
 - Each project keeps its own Dockerfile next to its code, built from the repo root
   so `shared/` is included. `deploy/` only orchestrates.
 - Never commit secrets or data. Use `.env` (git-ignored) and keep `.env.example` up to date.
-- `.env` holds secrets only. Every other setting goes in the root `config.yaml`, grouped under
-  `observability` (shared) or a section named after the project, and is marked with a `ConfigKey`
-  in the project's settings class.
+- `.env` holds secrets only. Agent settings go in `agents/conf/`, laid out like Kedro's `conf/`:
+  committed values in `base/` (shared ones at the top, each agent's in `base/<name>/`), personal ones in
+  the git-ignored `local/`. Mark each with a `ConfigKey` in the agent's settings class.
 - Every project has a README covering what it does, how to run it, and how to test it.
 
 ## Tooling
@@ -41,6 +41,7 @@ It is standalone: do not import from or reference any other repository.
   `tools.py` holds tools; `prompts/` holds prompt files; `tests/` mocks all LLM calls.
 - Use a checkpointer (SQLite locally, Postgres in deployed environments).
 - Tests must run without network or API keys.
+- Config goes in `agents/conf/base/<name>/`, not in the agent's own folder.
 
 ## Pipeline convention (pipelines/)
 - `pipelines/` is one Kedro project. Each pipeline family (e.g. `forecasting`) is a subpackage

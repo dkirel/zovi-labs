@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from prospector.config import DEFAULT_CONFIG_DIR, ModelConfig, load_config
+from prospector.config import ModelConfig, load_config
 from prospector.settings import ProspectorSettings
 
 
@@ -45,7 +45,7 @@ def chosen_models(monkeypatch: pytest.MonkeyPatch) -> ModelConfig:
     """The model profile and web search that the developer chose, for live tests."""
     monkeypatch.setenv("PROSPECTOR_MODEL_PROFILE", _CHOSEN.model_profile)
     monkeypatch.setenv("PROSPECTOR_WEB_SEARCH", _CHOSEN.web_search)
-    return load_config("v1", DEFAULT_CONFIG_DIR).models
+    return load_config("v1").models
 
 
 # Test files are imported one by one, so shared helpers need their folder on the path.

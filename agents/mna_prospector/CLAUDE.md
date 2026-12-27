@@ -26,7 +26,7 @@ uv run pytest agents/mna_prospector
 uv run prospector --help
 ```
 
-Run everything from the repo root, where `.env` and `config.yaml` are read.
+Run everything from the repo root, where `.env` and `agents/conf/` are read.
 
 ## Rules that must never break
 
@@ -52,10 +52,10 @@ Tests must never use the network or paid APIs. The one exception is `tests/test_
 
 ## Conventions
 
-- Runtime settings live in the root `config.yaml` and secrets in `.env`. Both are described by `settings.py`.
-- Focus, geography, policy, models and sources live in `config/`. A focus may tighten policy, never loosen it.
-- `prospector.models.profile` picks the model profile in `config/models/`. Only `llm/providers/` may import a model library, and only its registry lists providers. Its docstring has the steps to add one.
-- `prospector.web_search.provider` picks who searches the web, independently of the model: a file in `config/search/`, `native` or `off`.
+- Config lives in `agents/conf/base/mna_prospector/`, personal values in the git-ignored `agents/conf/local/mna_prospector/`, and secrets in `.env`. Paths here that start with `conf/` are in `agents/`.
+- `settings.yaml` there holds runtime settings, described by `settings.py`. Focus, geography, policy, models and sources have their own files. A focus may tighten policy, never loosen it.
+- `prospector.models.profile` picks the model profile in `conf/base/mna_prospector/models/`. Only `llm/providers/` may import a model library, and only its registry lists providers. Its docstring has the steps to add one.
+- `prospector.web_search.provider` picks who searches the web, independently of the model: a file in `conf/base/mna_prospector/search/`, `native` or `off`.
 - Prompts live in `src/prospector/prompts/` with a version header. Bump the version on any change.
 - Type everything. Use pydantic models at every boundary.
 - Prefer small pure functions. Keep database and network access at the edges.

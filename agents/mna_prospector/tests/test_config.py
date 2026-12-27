@@ -9,6 +9,7 @@ import yaml
 from pydantic import ValidationError
 
 from prospector.config import (
+    DEFAULT_CONFIG_DIR,
     CampaignConfig,
     FocusConfig,
     PolicyConfig,
@@ -16,7 +17,7 @@ from prospector.config import (
     load_config,
 )
 
-CONFIG_DIR = Path(__file__).parents[1] / "config"
+CONFIG_DIR = DEFAULT_CONFIG_DIR
 
 
 def test_v1_config_loads_and_has_stable_hash() -> None:
@@ -135,7 +136,7 @@ def test_tighter_focus_override_changes_effective_policy(
     assert (recommendation.min_coverage, recommendation.min_fit_floor) == expected
 
 
-def test_config_dir_is_read_from_the_root_config(
+def test_config_dir_is_read_from_the_settings(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = tmp_path / "custom"
@@ -145,8 +146,10 @@ def test_config_dir_is_read_from_the_root_config(
     campaign = yaml.safe_load((root / "campaigns" / "custom.yaml").read_text(encoding="utf-8"))
     campaign["name"] = "custom"
     (root / "campaigns" / "custom.yaml").write_text(yaml.safe_dump(campaign), encoding="utf-8")
-    settings = {"prospector": {"paths": {"config_dir": str(root)}}}
-    (tmp_path / "config.yaml").write_text(yaml.safe_dump(settings), encoding="utf-8")
+    settings = {"observability": {}, "prospector": {"paths": {"config_dir": str(root)}}}
+    base = tmp_path / "agents/conf/base"
+    base.mkdir(parents=True)
+    (base / "settings.yaml").write_text(yaml.safe_dump(settings), encoding="utf-8")
     monkeypatch.delenv("PROSPECTOR_CONFIG_DIR", raising=False)
     monkeypatch.chdir(tmp_path)
 
@@ -158,6 +161,28 @@ def test_empty_config_dir_uses_default(tmp_path: Path, monkeypatch: pytest.Monke
     monkeypatch.chdir(tmp_path)
 
     assert load_config("v1").campaign.name == "v1"
+
+
+def test_local_files_change_or_add_to_the_base_ones(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("prospector.config.LOCAL_CONFIG_DIR", tmp_path)
+    before = load_config("v1")
+    (tmp_path / "policy.yaml").write_text("recommendation: {min_fit_floor: 65}\n", encoding="utf-8")
+    (tmp_path / "campaigns").mkdir()
+    campaign = yaml.safe_load((CONFIG_DIR / "campaigns/v1.yaml").read_text(encoding="utf-8"))
+    (tmp_path / "campaigns/mine.yaml").write_text(
+        yaml.safe_dump(campaign | {"name": "mine"}), encoding="utf-8"
+    )
+
+    mine = load_config("mine")
+    assert mine.campaign.name == "mine"
+    assert mine.policy.recommendation.min_fit_floor == 65
+    assert mine.policy.recommendation.min_coverage == before.policy.recommendation.min_coverage
+    assert mine.policy.budgets == before.policy.budgets
+    # A folder that is named explicitly is read on its own.
+    assert load_config("v1", CONFIG_DIR).policy == before.policy
 
 
 def _focus_dict() -> dict[str, Any]:

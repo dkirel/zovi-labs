@@ -1,11 +1,13 @@
 """The command line shows expected problems as one line and an exit code."""
 
+import logging
 from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
 from prospector.cli import app
+from workflows_shared.logging import set_log_level
 
 
 @pytest.mark.parametrize(
@@ -48,7 +50,7 @@ def test_a_missing_search_key_stops_a_command_before_it_starts(
     result = CliRunner().invoke(app, arguments)
     assert result.exit_code == 1
     assert (
-        "set TAVILY_API_KEY in .env, or prospector.web_search.provider: off in config.yaml"
+        "set TAVILY_API_KEY in .env, or prospector.web_search.provider: off in settings.yaml"
         in result.output
     )
     # With search off, the key is not needed and the next problem is reported.
@@ -69,3 +71,21 @@ def test_commands_that_never_search_need_no_search_key(
         ["screen", "--max-cost", "1"],
     ):
         assert "DATABASE_URL is not set" in CliRunner().invoke(app, arguments).output
+
+
+def test_the_log_level_setting_reaches_the_loggers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("LOG_LEVEL", raising=False)
+    monkeypatch.setenv("DATABASE_URL", "")
+    base = tmp_path / "agents/conf/base"
+    base.mkdir(parents=True)
+    (base / "settings.yaml").write_text(
+        "observability: {log_level: DEBUG}\nprospector:\n", encoding="utf-8"
+    )
+    try:
+        CliRunner().invoke(app, ["calls"])
+        assert logging.getLogger("prospector.llm.gateway").level == logging.DEBUG
+    finally:
+        set_log_level("INFO")

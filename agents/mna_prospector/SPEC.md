@@ -87,7 +87,7 @@ Discovery, resolution and screening are application steps, not ML pipelines, so 
 
 No vector database, message queue, cache server or second agent framework in v1.
 
-Default model roles, set in `config/models/anthropic.yaml` (proposed defaults, not availability guarantees; validate them at implementation time):
+Default model roles, set in `conf/base/mna_prospector/models/anthropic.yaml` (proposed defaults, not availability guarantees; validate them at implementation time):
 
 | Role | Model |
 |---|---|
@@ -158,6 +158,15 @@ Enforce transitions in one function and test them. A decision of "needs research
 ## 5. Repository layout
 
 ```
+agents/conf/base/mna_prospector/   # agents/conf/local/mna_prospector/ overrides it, git-ignored
+  settings.yaml              # runtime settings: model profile, search, paths
+  policy.yaml                # evidence and recommendation floors for every campaign
+  models/                    # one profile per provider: model per role, prices, limits
+  sources.yaml               # blocked domains, rate limits, data sources and thresholds
+  focuses/boutique_wellness.yaml
+  geographies/florida.yaml
+  campaigns/v1.yaml
+
 agents/mna_prospector/
   CLAUDE.md                  # Prospector-only rules; the root file still applies
   SPEC.md
@@ -166,13 +175,6 @@ agents/mna_prospector/
   pyproject.toml
   alembic.ini
   migrations/
-  config/
-    policy.yaml              # evidence and recommendation floors for every campaign
-    models/                  # one profile per provider: model per role, prices, limits
-    sources.yaml             # blocked domains, rate limits, data sources and thresholds
-    focuses/boutique_wellness.yaml
-    geographies/florida.yaml
-    campaigns/v1.yaml
   src/prospector/
     graph.py                 # builds and compiles the graph
     state.py                 # graph state
@@ -224,7 +226,7 @@ Keep these minimal and call them out in the pull request:
 | `.github/workflows/ci.yml` | Path filter, a `test-prospector` job, and **that job added to `ci-ok.needs`** so failures block merging | M0, M5 |
 | `deploy/docker-compose.yml` | Enable the commented-out Postgres service and volume; bind it to localhost | M0 |
 | `.env.example` | Prospector secrets, with placeholders only | M0 |
-| `config.yaml` | Prospector settings that are not secrets | M0 |
+| `agents/conf/` | All Prospector config, in `base/mna_prospector/` | M0 |
 | `.dockerignore` | `agents/mna_prospector/data` | M0 |
 | Root `Makefile` | `prospector-migrate` in M0; `test-live`; `prospector-review` in M5 | M0, M5 |
 | `agents/README.md`, `docs/decisions/` | List the agent; one decision record per major choice, using the next free number | M0, M5 |
@@ -243,11 +245,11 @@ A **campaign** combines one focus with one geography. Changing sector or locatio
 - **Geography:** where to look and which public registries exist there.
 - **Policy:** minimum evidence standards for every campaign. A focus may be stricter than policy but never looser. Startup fails if it tries.
 
-Find config relative to the project folder, with a `prospector.paths.config_dir` override in the root `config.yaml`, so commands work from the repo root.
+Config is in `agents/conf/base/mna_prospector/`. Files at the same path in the git-ignored `agents/conf/local/mna_prospector/` add to it or change some of its values. `prospector.paths.config_dir` in `settings.yaml` points to another folder instead. Paths below start in `agents/`.
 
 Validate all config at startup with readable errors. Store a hash of the resolved campaign config on every scorecard.
 
-### 6.1 Campaign: `config/campaigns/v1.yaml`
+### 6.1 Campaign: `conf/base/mna_prospector/campaigns/v1.yaml`
 
 ```yaml
 version: 1
@@ -258,7 +260,7 @@ max_recommendations: 10
 max_investigations: 60
 ```
 
-### 6.2 Policy: `config/policy.yaml`
+### 6.2 Policy: `conf/base/mna_prospector/policy.yaml`
 
 ```yaml
 version: 1
@@ -283,7 +285,7 @@ budgets:                    # enforced in code
   max_calls_without_new_claim: 5
 ```
 
-### 6.3 Focus: `config/focuses/boutique_wellness.yaml`
+### 6.3 Focus: `conf/base/mna_prospector/focuses/boutique_wellness.yaml`
 
 ```yaml
 version: 1
@@ -399,7 +401,7 @@ triggers:                   # shown on the brief, never scored
 - **Low anchors must describe evidence, not silence.** "No sign of demand" is not a valid anchor, because it turns missing information into a grade.
 - Optional `policy_overrides` in a focus may only tighten policy.
 
-### 6.4 Geography: `config/geographies/florida.yaml`
+### 6.4 Geography: `conf/base/mna_prospector/geographies/florida.yaml`
 
 ```yaml
 version: 1
@@ -436,7 +438,7 @@ Commands that need the data stop and ask for `prospector sync` when it is missin
 | SEC Form D data sets | Private capital raises | Quarterly ZIP files. For any request to sec.gov, use a truthful, configurable `User-Agent` containing an operator contact (email or URL) and stay under 10 requests per second. Do not invent a contact value; make the setting required before SEC requests are enabled. |
 | Company websites | Offer, locations, pricing, team, technology | Main source for the investigator. |
 
-Web search is part of the provider interface (`ProviderRequest.search`), with the Anthropic web search tool as the first implementation. `prospector.web_search.provider` picks who searches, whichever model is used: a search provider from `config/search/` (Tavily, the default), `native` for the model provider's own tool, or `off`. When it is off, the investigator is not given the `web_search` tool.
+Web search is part of the provider interface (`ProviderRequest.search`), with the Anthropic web search tool as the first implementation. `prospector.web_search.provider` picks who searches, whichever model is used: a search provider from `conf/base/mna_prospector/search/` (Tavily, the default), `native` for the model provider's own tool, or `off`. When it is off, the investigator is not given the `web_search` tool.
 
 ### Fetching rules
 
@@ -735,12 +737,12 @@ It binds to localhost and has no authentication in v1. State that in the README.
 ## 12. Model calls, cost and security
 
 - The `llm/` package handles structured output validation, retries with backoff, prompt versioning, caching, and token and cost logging. No code outside `llm/providers/` imports a model library.
-- Read prices from the model profile in `config/models/`, with an `as_of` date and official pricing URL. Paid runs fail closed if a required price is missing or past its configured review age. Include per-model input/output token rates, applicable cache rates, and server-tool search charges; update them from current official pricing rather than requiring ad hoc manual edits before M1.
+- Read prices from the model profile in `conf/base/mna_prospector/models/`, with an `as_of` date and official pricing URL. Paid runs fail closed if a required price is missing or past its configured review age. Include per-model input/output token rates, applicable cache rates, and server-tool search charges; update them from current official pricing rather than requiring ad hoc manual edits before M1.
 - `--max-cost` is required on any command that makes paid calls. Stop cleanly on reaching it.
 - `--dry-run` prints the number of brands and an estimated cost.
 - Report spend by outcome, so money spent on rejected brands is visible.
 - Wrap fetched text in clearly delimited blocks labelled as untrusted. The investigator has no tool that can send, post, buy or modify anything outside the local database.
-- Keep secrets in the root `.env`, update the root `.env.example`, and never log secrets. Other settings go in the root `config.yaml`. Both files are read from the current directory, so run commands from the repo root.
+- Keep secrets in the root `.env`, update the root `.env.example`, and never log secrets. Other settings go in `agents/conf/`. Both are read from the current directory, so run commands from the repo root.
 
 ---
 
