@@ -8,6 +8,8 @@ Two commands on one database could work on the same business, and one took a cal
 
 - `agents_common.locks` uses Postgres advisory locks. A run is locked while a command works on it, and a model call while it is being sent. Another command skips the run, or waits for the call and reuses its answer.
 - We chose these over a "claimed until" column. A lock ends with its connection, so a run that crashed can be resumed at once, and no migration is needed.
+- A run checks after every step that it still has its lock, and stops if the connection was lost. The connection has short keepalives, so that an idle one is not dropped.
+- Screening skips a business that another command has moved on. `sync`, `discover` and `prospect` are not made to overlap.
 - `model_calls.cost_usd` starts as the most that a call can cost, and is corrected when the answer arrives. A call that was cut off keeps the high value.
 - Provider clients send a request once. `RetryingClient` repeats it, around the pacing.
 - Settings, `.env` and relative paths in settings start at the closest folder upwards that has `agents/conf/base`. An agent stops without one.

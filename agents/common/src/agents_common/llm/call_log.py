@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 from agents_common.db import ModelCallRecord, SessionFactory
 from agents_common.llm.errors import WaitingCallError
 from agents_common.llm.provider import ProviderReply, ProviderRequest, Usage
-from agents_common.locks import hold_lock
+from agents_common.locks import Lock, hold_lock
 from agents_common.utils.text import sha256_hex
 
 SHORT_KEY = 12
@@ -42,7 +42,7 @@ class CallLog:
         self._table = table
         self._retry_command = retry_command
 
-    def exclusive(self, key: str) -> AbstractContextManager[bool]:
+    def exclusive(self, key: str) -> AbstractContextManager[Lock]:
         """Wait until nobody else, in this process or another, is sending this call.
 
         Hold it around `reply` and everything after. A pending call was then really cut off.

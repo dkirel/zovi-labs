@@ -108,7 +108,10 @@ def screen(services: Services, limit: int | None = None) -> ScreenReport:
         candidate_id = uuid.UUID(key)
         verdict = _screen_one(services, candidate_id)
         with services.sessions.begin() as session:
-            candidate = session.get_one(Candidate, candidate_id)
+            candidate = session.get_one(Candidate, candidate_id, with_for_update=True)
+            if candidate.status != "resolved":
+                logger.info("skipped %s: another command has already screened it", candidate_id)
+                return
             transition(candidate, verdict.status, verdict.reason)
             candidate.interest = verdict.interest
             candidate.screen_quote = verdict.quote
@@ -137,6 +140,7 @@ def _drop_chains(services: Services, report: ScreenReport) -> tuple[list[ScreenI
             select(Candidate)
             .where(Candidate.campaign_id == campaign_id)
             .options(joinedload(Candidate.brand))
+            .with_for_update(of=Candidate)
         ).all()
         categories: dict[uuid.UUID, str] = {}
         towns: dict[uuid.UUID, set[str]] = defaultdict(set)
