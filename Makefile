@@ -1,6 +1,7 @@
 .PHONY: setup lint fmt test test-live prospector-migrate forecast-daily forecast-m5 forecast-monthly forecast-tourism forecast-food-demand
 
 PIPELINES := pipelines
+AGENT ?= mna_prospector
 USE_FEATURES ?= true
 FREQUENCY ?= daily
 HIERARCHY ?= true
@@ -30,8 +31,8 @@ fmt: ## Format and auto-fix lint issues
 test: ## Run all offline tests
 	uv run pytest
 
-test-live: ## Send real requests to the models of the profile chosen in settings.yaml
-	uv run pytest agents/mna_prospector -m live -v
+test-live: ## Send real requests to the models chosen in settings.yaml (AGENT=mna_prospector)
+	uv run pytest agents/$(AGENT) -m live -v
 
 prospector-migrate: ## Upgrade the Prospector application schema to the latest revision
 	uv run alembic -c agents/mna_prospector/alembic.ini upgrade head

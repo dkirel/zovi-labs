@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from agents_common.utils.urls import host_matches, host_of, registrable_domain
 from prospector.config import EvidencePolicy
 from prospector.db.models import Brand, Claim, Document
 from prospector.db.queries import brand_claims
@@ -18,7 +19,6 @@ from prospector.evidence.conflicts import Conflict, excluded_by_conflicts, find_
 from prospector.evidence.dedupe import Source, origin_groups
 from prospector.evidence.freshness import is_stale
 from prospector.evidence.types import ClaimView
-from prospector.utils.urls import host_matches, host_of, registrable_domain
 
 SHORT_ID = 8
 

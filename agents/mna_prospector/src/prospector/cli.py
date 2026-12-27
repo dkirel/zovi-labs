@@ -11,14 +11,16 @@ import typer
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 
+from agents_common.db import open_sessions
+from agents_common.llm.call_log import SHORT_KEY
+from agents_common.llm.errors import BudgetExceededError, PricingError
+from agents_common.llm.providers import api_key, require_search_key
+from agents_common.utils.clock import utc_now
 from prospector.config import ResolvedConfig, load_config
-from prospector.db.models import Campaign, Candidate
-from prospector.db.session import open_sessions
+from prospector.db.models import SCHEMA, Campaign, Candidate
 from prospector.discovery.run import discover as run_discovery
 from prospector.graph import build_graph, open_checkpointer
-from prospector.llm.call_log import SHORT_KEY, allow_retry, waiting_calls
-from prospector.llm.errors import BudgetExceededError, PricingError
-from prospector.llm.providers import api_key, require_search_key
+from prospector.llm import open_call_log
 from prospector.reference import sync_reference
 from prospector.report.build import build_report
 from prospector.report.models import LeadReport
@@ -37,7 +39,6 @@ from prospector.runner import (
 from prospector.services import Services, open_services
 from prospector.settings import ProspectorSettings
 from prospector.steps.screen import screen as run_screening
-from prospector.utils.clock import utc_now
 from workflows_shared.logging import set_log_level
 
 app = typer.Typer(no_args_is_help=True, pretty_exceptions_show_locals=False, help=__doc__)
@@ -81,7 +82,7 @@ def _friendly_errors() -> Iterator[None]:
 
 def _sync(campaign: str, overture_path: str | None, refresh: bool) -> None:
     config = load_config(campaign)
-    sessions = open_sessions(ProspectorSettings().database_url)
+    sessions = open_sessions(ProspectorSettings().database_url, SCHEMA)
     typer.echo("Fetching reference data that is missing. The first time takes a few minutes.")
     outcome = sync_reference(
         sessions, config, utc_now(), refresh=refresh, overture_path=overture_path
@@ -317,7 +318,7 @@ def report(
 ) -> None:
     """Write the lead list, rationale and briefs as HTML, CSV and JSON. Costs nothing."""
     config = load_config(campaign)
-    sessions = open_sessions(ProspectorSettings().database_url)
+    sessions = open_sessions(ProspectorSettings().database_url, SCHEMA)
     with sessions() as session:
         _save_report(build_report(session, config, utc_now()), config, output)
 
@@ -353,18 +354,16 @@ def calls(
     ] = None,
 ) -> None:
     """List model calls that were cut off and may have been billed, or allow one to be retried."""
-    sessions = open_sessions(ProspectorSettings().database_url)
-    with sessions.begin() as session:
-        if retry is not None:
-            allow_retry(session, retry)
-            typer.echo("Retry allowed. Now run `prospector run --retry-failed`.")
-            return
-        rows = waiting_calls(session)
-        for row in rows:
-            typer.echo(
-                f"{row.request_key[:SHORT_KEY]} {row.role} {row.status} {row.created_at:%F %T}"
-            )
-        typer.echo(f"{len(rows)} call(s) waiting")
+    sessions = open_sessions(ProspectorSettings().database_url, SCHEMA)
+    log = open_call_log(sessions)
+    if retry is not None:
+        log.allow_retry(retry)
+        typer.echo("Retry allowed. Now run `prospector run --retry-failed`.")
+        return
+    rows = log.waiting()
+    for row in rows:
+        typer.echo(f"{row.request_key[:SHORT_KEY]} {row.role} {row.status} {row.created_at:%F %T}")
+    typer.echo(f"{len(rows)} call(s) waiting")
 
 
 if __name__ == "__main__":

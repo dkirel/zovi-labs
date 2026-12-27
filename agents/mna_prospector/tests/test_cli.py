@@ -14,7 +14,7 @@ from workflows_shared.logging import set_log_level
     ("arguments", "message"),
     [
         (["run"], "--max-cost is required"),
-        (["report", "--campaign", "missing"], "missing Prospector config file"),
+        (["report", "--campaign", "missing"], "missing config file"),
         (["report"], "DATABASE_URL is not set"),
         (["calls"], "DATABASE_URL is not set"),
     ],
@@ -50,7 +50,7 @@ def test_a_missing_search_key_stops_a_command_before_it_starts(
     result = CliRunner().invoke(app, arguments)
     assert result.exit_code == 1
     assert (
-        "set TAVILY_API_KEY in .env, or prospector.web_search.provider: off in settings.yaml"
+        "set TAVILY_API_KEY in .env, or web_search.provider: off in the agent's settings.yaml"
         in result.output
     )
     # With search off, the key is not needed and the next problem is reported.
@@ -86,6 +86,6 @@ def test_the_log_level_setting_reaches_the_loggers(
     )
     try:
         CliRunner().invoke(app, ["calls"])
-        assert logging.getLogger("prospector.llm.gateway").level == logging.DEBUG
+        assert logging.getLogger("agents_common.llm.gateway").level == logging.DEBUG
     finally:
         set_log_level("INFO")

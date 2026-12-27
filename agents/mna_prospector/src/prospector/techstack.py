@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 
+from agents_common.utils.urls import registrable_domain
 from prospector.sources.technologies import Technology
-from prospector.utils.urls import registrable_domain
 
 
 def scan_report(

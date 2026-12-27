@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from agents_common.utils.urls import normalize_url
 from prospector.db.models import Brand, BrandPlace, Campaign, Candidate, Lead, Place
 from prospector.discovery.linking import (
     LEAD_PREFIX,
@@ -21,7 +22,6 @@ from prospector.discovery.report import DiscoveryReport
 from prospector.resolve.match import Link, Record, drop_shared_domains, make_record
 from prospector.services import Services
 from prospector.status import add_candidate
-from prospector.utils.urls import normalize_url
 
 
 class _Item(BaseModel):

@@ -11,20 +11,20 @@ from dataclasses import dataclass
 
 from sqlalchemy import select
 
+from agents_common.llm.errors import BudgetExceededError, ModelCallError, WaitingCallError
+from agents_common.llm.gateway import CallContext
+from agents_common.prompting import sections
+from agents_common.schemas import StrictModel
+from agents_common.utils.text import normalize_text
+from agents_common.utils.urls import canonical_url, host_of, normalize_url
+from agents_common.web.fetch import FetchError
 from prospector.config import DiscoveryConfig
 from prospector.db.models import Document, Lead
 from prospector.discovery.report import DiscoveryReport
 from prospector.evidence.quotes import quote_problem
 from prospector.evidence.render import render_page
-from prospector.llm.errors import BudgetExceededError, ModelCallError, WaitingCallError
-from prospector.llm.gateway import CallContext
-from prospector.prompting import sections
 from prospector.resolve.match import own_domain
-from prospector.schemas import StrictModel
 from prospector.services import Services
-from prospector.sources.fetch import FetchError
-from prospector.utils.text import normalize_text
-from prospector.utils.urls import canonical_url, host_of, normalize_url
 from workflows_shared.logging import get_logger
 
 logger = get_logger(__name__)

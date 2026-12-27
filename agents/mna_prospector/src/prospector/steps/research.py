@@ -6,10 +6,10 @@ from collections.abc import Collection, Iterable, Mapping
 from datetime import date
 from typing import Any
 
+from agents_common.prompting import sections, untrusted
 from prospector.config import Budget, FocusConfig
 from prospector.db.models import Brand, Place
 from prospector.evidence.pack import EvidencePack
-from prospector.prompting import sections, untrusted
 
 MAX_LOCATIONS_LISTED = 15
 

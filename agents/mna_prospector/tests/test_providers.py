@@ -6,10 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from prospector.config import DEFAULT_CONFIG_DIR, ModelConfig, load_config
-from prospector.llm.errors import ProviderSetupError
-from prospector.llm.provider import ProviderReply, ProviderRequest
-from prospector.llm.providers import (
+from agents_common.llm.errors import ProviderSetupError
+from agents_common.llm.provider import ProviderReply, ProviderRequest
+from agents_common.llm.providers import (
     PROVIDERS,
     SEARCH_PROVIDERS,
     api_key,
@@ -17,9 +16,10 @@ from prospector.llm.providers import (
     make_search_provider,
     require_search_key,
 )
-from prospector.llm.providers.anthropic import AnthropicClient
-from prospector.llm.providers.pacing import PacedClient
-from prospector.llm.providers.tavily import TavilyClient
+from agents_common.llm.providers.anthropic import AnthropicClient
+from agents_common.llm.providers.pacing import PacedClient
+from agents_common.llm.providers.tavily import TavilyClient
+from prospector.config import DEFAULT_CONFIG_DIR, ModelProfile, load_config
 from prospector.settings import ProspectorSettings
 
 CONFIG_DIR = DEFAULT_CONFIG_DIR
@@ -29,7 +29,7 @@ REQUEST = ProviderRequest("grade", "m", "v1", "system", [{"role": "user", "conte
 
 def load_models(
     profile: str, monkeypatch: pytest.MonkeyPatch, web_search: str | None = None
-) -> ModelConfig:
+) -> ModelProfile:
     """Load a profile, by default with the search of its provider if it has one."""
     can_search = PROVIDERS[profile].can_search
     monkeypatch.setenv("PROSPECTOR_MODEL_PROFILE", profile)
@@ -104,7 +104,7 @@ def test_native_search_needs_a_provider_that_has_it(monkeypatch: pytest.MonkeyPa
     assert make_search_provider(claude, ProspectorSettings()) is None
     with pytest.raises(ValueError, match="no web search of its own"):
         load_models("gemini", monkeypatch, "native")
-    with pytest.raises(ValueError, match="missing Prospector config file"):
+    with pytest.raises(ValueError, match="missing config file"):
         load_models("gemini", monkeypatch, "other")
 
 

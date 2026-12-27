@@ -5,13 +5,13 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from collections.abc import Collection, Iterable, Mapping
 
+from agents_common.llm.errors import BudgetExceededError, ModelCallError
+from agents_common.llm.gateway import CallContext
+from agents_common.prompting import sections, untrusted
+from agents_common.schemas import StrictModel
 from prospector.config import MatchingConfig
 from prospector.discovery.report import DiscoveryReport
-from prospector.llm.errors import BudgetExceededError, ModelCallError
-from prospector.llm.gateway import CallContext
-from prospector.prompting import sections, untrusted
 from prospector.resolve.match import Link, Record, candidate_pairs, compare
-from prospector.schemas import StrictModel
 from prospector.services import Services
 from workflows_shared.logging import get_logger
 

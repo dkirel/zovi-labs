@@ -5,28 +5,16 @@ description = "Evidence-driven acquisition research for human review."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "agents_common",
     "alembic>=1.14,<2",
-    "anthropic>=1,<2",
     "duckdb>=1.4",
     "httpx>=0.27,<1",
-    "httpx2>=2,<3",
     "jinja2>=3,<4",
-    "langchain>=1.3,<2",
-    "langchain-google-genai>=4.6,<5",
-    "langfuse>=5.3,<6",
     "langgraph>=1,<2",
-    "langgraph-checkpoint-postgres>=3",
-    "langgraph-checkpoint-sqlite>=3",
-    "protego>=0.4,<1",
-    "psycopg[binary]>=3.2,<4",
     "pydantic>=2.9,<3",
-    "pydantic-settings>=2.6,<3",
-    "PyYAML>=6,<7",
     "rapidfuzz>=3,<4",
     "shapely>=2,<3",
     "SQLAlchemy>=2.0,<3",
-    "tld>=0.13,<1",
-    "trafilatura>=2,<3",
     "typer>=0.15,<1",
     "workflows_shared",
 ]
@@ -35,6 +23,7 @@ dependencies = [
 prospector = "prospector.cli:app"
 
 [tool.uv.sources]
+agents_common = { workspace = true }
 workflows_shared = { workspace = true }
 
 [build-system]

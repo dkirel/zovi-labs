@@ -100,7 +100,7 @@ To test on Gemini's free tier, create a key in [Google AI Studio](https://aistud
 - **Discovery:** `discover` uses map data only, because every page that a search finds costs a Gemini request. Set `search_in_discovery: true` in the profile to search there too.
 - **Mixed results:** screening verdicts and claims are stored per campaign, not per model. Use a separate `DATABASE_URL` and `prospector.checkpoints.sqlite_path` for test runs, so that they do not end up in real briefs.
 
-To add another provider, follow the steps in `src/prospector/llm/providers/__init__.py`.
+To add another provider, follow the steps in `agents/common/src/agents_common/llm/providers/__init__.py`.
 
 ## Web search
 
@@ -143,11 +143,11 @@ Smaller chains are left to the home-page check. The thresholds are in `conf/base
 | `graph.py`, `nodes.py`, `tools.py` | The investigation of one business |
 | `steps/` | Screening, research, checking, grading, scoring, challenge and brief. Each holds the task text, answer format and checks of its model call |
 | `evidence/` | Quotes, origins, freshness, conflicts and ownership rules |
-| `llm/` | Model calls: costs and limits, call log, and the format that every provider shares (`provider.py`) |
-| `llm/providers/` | One client per model API, and the registry that lists them |
+| `llm.py` | Opens the shared model gateway with Prospector's prompts and call log |
 | `report/` | The lead report |
-| `db/` | Tables, sessions, shared queries and stored results |
-| `utils/` | Small helpers for text, URLs and time. They import nothing else from the package |
+| `db/` | Tables, shared queries and stored results |
+
+Model calls, tracing, sessions, checkpoints, page fetching and small helpers are not specific to Prospector. They are in [`agents/common/`](../common/README.md).
 
 ## Test and lint
 

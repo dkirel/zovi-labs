@@ -50,19 +50,6 @@ def test_no_sector_or_place_is_named_in_the_code() -> None:
     assert found == []
 
 
-def test_only_the_provider_clients_import_a_model_library() -> None:
-    library = re.compile(
-        r"(import|from) (anthropic|langchain\b|langchain_core\.(messages|language_models))"
-    )
-    source = ROOT / "src" / "prospector"
-    folders = {
-        str(path.parent.relative_to(source))
-        for path in source.rglob("*.py")
-        if library.search(path.read_text(encoding="utf-8"))
-    }
-    assert folders == {"llm/providers"}
-
-
 def test_status_changes_follow_the_workflow() -> None:
     candidate = Candidate(status="discovered")
     for status in ("resolved", "queued", "investigating", "recommended", "decided"):

@@ -7,7 +7,7 @@ It is standalone: do not import from or reference any other repository.
 
 ## Layout
 - `pipelines/`  One Kedro project (package `ml_pipelines`) holding every ML pipeline family
-- `agents/`     LangGraph workflows, one folder per agent
+- `agents/`     LangGraph workflows, one folder per agent, and `common/` (package `agents_common`) for what they share
 - `apps/`       User-facing apps (FastAPI services first, UIs later)
 - `shared/`     Common package `workflows_shared`: settings, logging, data access, model/LLM clients
 - `deploy/`     docker-compose, CI/CD, infra (Terraform/K8s later)
@@ -16,8 +16,10 @@ It is standalone: do not import from or reference any other repository.
 ## Rules
 - Each project is its own installable package with its own `pyproject.toml` and dependencies.
   `pipelines/` is a single project: all pipeline families share its dependencies.
-- Projects may import from `shared/` only. Never import one project from another.
-- Only move code into `shared/` once two or more projects need it.
+- Projects may import from `shared/` only. Never import one project from another. The one exception:
+  agents also import from `agents/common/`, which itself never imports an agent.
+- Only move code into `shared/` once two or more projects need it. Code that any agent would need
+  goes in `agents/common/` from the start; code about one agent's subject stays with that agent.
 - Each project keeps its own Dockerfile next to its code, built from the repo root
   so `shared/` is included. `deploy/` only orchestrates.
 - Never commit secrets or data. Use `.env` (git-ignored) and keep `.env.example` up to date.
@@ -39,6 +41,8 @@ It is standalone: do not import from or reference any other repository.
 ## Agent folder convention (agents/<name>/)
 - `graph.py` builds the graph; `state.py` defines state; `nodes.py` holds node functions;
   `tools.py` holds tools; `prompts/` holds prompt files; `tests/` mocks all LLM calls.
+- Model calls, Langfuse tracing, checkpointers, database sessions, prompt and config loading, and page
+  fetching come from `agents_common`. Do not write them again in an agent; see `agents/common/README.md`.
 - Use a checkpointer (SQLite locally, Postgres in deployed environments).
 - Tests must run without network or API keys.
 - Config goes in `agents/conf/base/<name>/`, not in the agent's own folder.

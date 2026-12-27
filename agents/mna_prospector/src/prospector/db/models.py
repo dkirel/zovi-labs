@@ -3,69 +3,21 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import (
-    JSON,
-    Boolean,
-    Date,
-    DateTime,
-    Float,
-    ForeignKey,
-    Integer,
-    MetaData,
-    String,
-    Text,
-    TypeDecorator,
-    UniqueConstraint,
-    Uuid,
-    false,
-)
-from sqlalchemy.engine import Dialect
+from sqlalchemy import ForeignKey, String, UniqueConstraint, false
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
-from prospector.utils.clock import utc_now
+from agents_common.db import COLUMN_TYPES, ModelCallRecord, Record, schema_metadata
+from agents_common.utils.clock import utc_now
 
 SCHEMA = "prospector"
 
 
-class UtcDateTime(TypeDecorator[datetime]):
-    """A timezone-aware timestamp on every backend; SQLite would otherwise drop the zone."""
-
-    impl = DateTime(timezone=True)
-    cache_ok = True
-
-    def process_result_value(self, value: datetime | None, dialect: Dialect) -> datetime | None:
-        if value is not None and value.tzinfo is None:
-            return value.replace(tzinfo=UTC)
-        return value
-
-
-class Base(DeclarativeBase):
-    metadata = MetaData(
-        schema=SCHEMA,
-        naming_convention={
-            "ix": "ix_%(table_name)s_%(column_0_N_name)s",
-            "uq": "uq_%(table_name)s_%(column_0_N_name)s",
-            "fk": "fk_%(table_name)s_%(column_0_name)s",
-            "pk": "pk_%(table_name)s",
-        },
-    )
-    type_annotation_map = {
-        dict[str, Any]: JSON,
-        list[Any]: JSON,
-        list[str]: JSON,
-        str: Text,
-        datetime: UtcDateTime,
-        date: Date,
-        float: Float,
-        bool: Boolean,
-        int: Integer,
-    }
-
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    created_at: Mapped[datetime] = mapped_column(default=utc_now)
+class Base(Record, DeclarativeBase):
+    metadata = schema_metadata(SCHEMA)
+    type_annotation_map = COLUMN_TYPES
 
 
 def _fk(target: str, **kwargs: Any) -> Any:
@@ -280,22 +232,7 @@ class Brief(Base):
     content_json: Mapped[dict[str, Any]]
 
 
-class ModelCall(Base):
+class ModelCall(ModelCallRecord, Base):
     __tablename__ = "model_calls"
 
     run_id: Mapped[uuid.UUID | None] = _fk("runs")
-    stage: Mapped[str | None] = mapped_column(String(32))
-    role: Mapped[str] = mapped_column(String(32))
-    model: Mapped[str]
-    prompt_version: Mapped[str]
-    request_key: Mapped[str] = mapped_column(String(64), unique=True)
-    status: Mapped[str] = mapped_column(String(16), index=True)
-    error: Mapped[str | None]
-    response_json: Mapped[dict[str, Any] | None]
-    input_tokens: Mapped[int] = mapped_column(default=0)
-    output_tokens: Mapped[int] = mapped_column(default=0)
-    cache_read_tokens: Mapped[int] = mapped_column(default=0)
-    cache_write_tokens: Mapped[int] = mapped_column(default=0)
-    web_search_requests: Mapped[int] = mapped_column(default=0)
-    cost_usd: Mapped[float] = mapped_column(default=0.0)
-    latency_ms: Mapped[int | None]

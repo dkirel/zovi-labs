@@ -71,7 +71,7 @@ Targets are starting assumptions. Report actual counts, not only percentages, be
 | Quality checks | The root `ruff`, `pyright` and `pytest` config. Add `prospector` to isort's `known-first-party`. No separate linter, type checker or lockfile |
 | Orchestration | LangGraph. SQLite checkpointer locally, Postgres when deployed, chosen by a setting |
 | Settings and logging | `workflows_shared` (`Settings`, `get_logger`). Subclass `Settings` for Prospector-only values |
-| Models | Anthropic Python SDK by default, other providers through LangChain chat models. Chosen by a setting, and called only through `src/prospector/llm/` |
+| Models | Anthropic Python SDK by default, other providers through LangChain chat models. Chosen by a setting, and called only through `agents_common.llm` |
 | Database | Postgres 16 in its own `prospector` schema, SQLAlchemy 2 with `psycopg` 3, Alembic |
 | Geodata | DuckDB reading Overture Maps Places GeoParquet, pinned to a recorded release and queried with the current `taxonomy` fields |
 | Fetching | `httpx` and `trafilatura`, with Playwright as fallback |
@@ -132,7 +132,7 @@ Cost accounting must include both token charges and Anthropic server-tool charge
 
 Steps 1 to 3 are batch jobs over Postgres. Steps 4 to 9 are one graph run per candidate, with bounded concurrency (default 4). Steps 4a, 4b and the follow-up are the same agent with different questions and budgets.
 
-**LLM-as-judge boundary:** once the candidate's research batch is complete (or a research stage stops), the `verify` step first screens and labels the evidence; then `grade` is invoked as a fresh model request using only the verified, current evidence pack, unresolved conflicts, campaign rubric and gate definitions. It does not receive the investigator's transcript, hidden reasoning, proposed grades or unsupported claims. This is a new model-call context, not a second LangGraph agent or a new candidate thread: the investigation and evaluator steps remain in the same resumable per-candidate graph run, while the `llm/` package sends the judge request without prior conversation messages. The judge cites stored claim IDs; deterministic code checks every cited claim and applies all scoring, ownership, freshness, strength, coverage and recommendation rules. A separate `challenge` call later reviews the evidence and provisional scorecard for counterarguments; it does not replace the judge or directly set the final score.
+**LLM-as-judge boundary:** once the candidate's research batch is complete (or a research stage stops), the `verify` step first screens and labels the evidence; then `grade` is invoked as a fresh model request using only the verified, current evidence pack, unresolved conflicts, campaign rubric and gate definitions. It does not receive the investigator's transcript, hidden reasoning, proposed grades or unsupported claims. This is a new model-call context, not a second LangGraph agent or a new candidate thread: the investigation and evaluator steps remain in the same resumable per-candidate graph run, while `agents_common.llm` sends the judge request without prior conversation messages. The judge cites stored claim IDs; deterministic code checks every cited claim and applies all scoring, ownership, freshness, strength, coverage and recommendation rules. A separate `challenge` call later reviews the evidence and provisional scorecard for counterarguments; it does not replace the judge or directly set the final score.
 
 **Human review is a database queue, not a LangGraph `interrupt`.** A review may take weeks and nothing waits on it. Choosing "needs research" starts a new run seeded with the reviewer's question.
 
@@ -167,6 +167,9 @@ agents/conf/base/mna_prospector/   # agents/conf/local/mna_prospector/ overrides
   geographies/florida.yaml
   campaigns/v1.yaml
 
+agents/common/               # agents_common: model calls, tracing, sessions, checkpoints, page
+                             # fetching and small helpers, for every agent
+
 agents/mna_prospector/
   CLAUDE.md                  # Prospector-only rules; the root file still applies
   SPEC.md
@@ -183,17 +186,14 @@ agents/mna_prospector/
     prompts/                 # one versioned .md file per prompt; focus text is injected
     cli.py
     config.py                # pydantic models, validated at startup
-    settings.py              # subclass of workflows_shared Settings
-    schemas.py               # base for every strict pydantic model
+    settings.py              # subclass of agents_common AgentSettings
     services.py              # what a run needs: config, database, model gateway, fetcher; opens them
     runner.py                # runs candidates and campaigns
     reference.py             # reference data, derived from public sources (6.6)
-    llm/                     # the only package that calls a model
-                             #   provider.py, costs.py, call_log.py, gateway.py, errors.py
-      providers/             # registry, and one client per model API
-    db/                      # models.py, session.py, queries.py, results.py
+    llm.py                   # opens the shared model gateway with this agent's prompts and call log
+    db/                      # models.py, queries.py, results.py
     discovery/               # places.py, search.py, linking.py, brands.py, run.py
-    sources/                 # overture.py, technologies.py, form_d.py, fetch.py, page.py, documents.py
+    sources/                 # overture.py, technologies.py, form_d.py, documents.py
       registries/            # base.py (protocol), fl_sunbiz.py
     resolve/                 # normalize.py, match.py
     evidence/                # quotes.py, dedupe.py, freshness.py, conflicts.py, ownership.py,
@@ -202,7 +202,6 @@ agents/mna_prospector/
                              #   challenge.py, brief.py; each owns its task text, answer format and checks
     techstack.py             # names the tools a website uses
     report/                  # build.py, models.py, write.py, templates/
-    utils/                   # clock.py, text.py, urls.py; imports nothing from the package
   evals/
     run.py
     templates/               # blank labelling files with instructions
@@ -227,11 +226,12 @@ Keep these minimal and call them out in the pull request:
 | `deploy/docker-compose.yml` | Enable the commented-out Postgres service and volume; bind it to localhost | M0 |
 | `.env.example` | Prospector secrets, with placeholders only | M0 |
 | `agents/conf/` | All Prospector config, in `base/mna_prospector/` | M0 |
+| `agents/common/` | Whatever is not specific to Prospector | Any |
 | `.dockerignore` | `agents/mna_prospector/data` | M0 |
 | Root `Makefile` | `prospector-migrate` in M0; `test-live`; `prospector-review` in M5 | M0, M5 |
 | `agents/README.md`, `docs/decisions/` | List the agent; one decision record per major choice, using the next free number | M0, M5 |
 
-Do not change `pipelines/`. Do not move code into `shared/` until a second project needs it, which includes `llm/`.
+Do not change `pipelines/`. Do not move code into `shared/` until a second project needs it. Code that any agent would need goes in `agents/common/` (decision 0010).
 
 **What stays out of git:** fetched pages, downloaded datasets, briefs, labels, reviewer notes and eval results about real companies. They go in `data/`, which the root `.gitignore` already covers. Test fixtures are synthetic, not copies of real websites.
 
@@ -736,7 +736,7 @@ It binds to localhost and has no authentication in v1. State that in the README.
 
 ## 12. Model calls, cost and security
 
-- The `llm/` package handles structured output validation, retries with backoff, prompt versioning, caching, and token and cost logging. No code outside `llm/providers/` imports a model library.
+- `agents_common.llm` handles structured output validation, retries with backoff, prompt versioning, caching, and token and cost logging. No code outside its `providers/` imports a model library.
 - Read prices from the model profile in `conf/base/mna_prospector/models/`, with an `as_of` date and official pricing URL. Paid runs fail closed if a required price is missing or past its configured review age. Include per-model input/output token rates, applicable cache rates, and server-tool search charges; update them from current official pricing rather than requiring ad hoc manual edits before M1.
 - `--max-cost` is required on any command that makes paid calls. Stop cleanly on reaching it.
 - `--dry-run` prints the number of brands and an estimated cost.

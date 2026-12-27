@@ -8,13 +8,13 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from agents_common.prompting import sections, untrusted
+from agents_common.schemas import StrictModel
 from prospector.config import DimensionConfig, FocusConfig, GateConfig, Strength
 from prospector.evidence.ownership import basis_of, ownership_result
 from prospector.evidence.pack import EvidencePack
 from prospector.evidence.render import render_claims, render_conflicts
 from prospector.evidence.types import ClaimView, GateStatus
-from prospector.prompting import sections, untrusted
-from prospector.schemas import StrictModel
 from prospector.steps.score import DimensionAssessment
 
 UNDATED_GRADE_CAP = 2

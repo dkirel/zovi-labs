@@ -18,6 +18,7 @@ jobs:
     outputs:
       shared: ${{ steps.filter.outputs.shared }}
       pipelines: ${{ steps.filter.outputs.pipelines }}
+      agents_common: ${{ steps.filter.outputs.agents_common }}
       prospector: ${{ steps.filter.outputs.prospector }}
     steps:
       - uses: actions/checkout@v4
@@ -36,9 +37,15 @@ jobs:
               - *root
               - 'shared/**'
               - 'pipelines/**'
+            # Its tests check the imports of every agent.
+            agents_common:
+              - *root
+              - 'shared/**'
+              - 'agents/**'
             prospector:
               - *root
               - 'shared/**'
+              - 'agents/common/**'
               - 'agents/conf/**'
               - 'agents/mna_prospector/**'
 
@@ -85,6 +92,19 @@ jobs:
       - run: uv sync --all-packages
       - run: uv run pytest pipelines
 
+  test-agents-common:
+    needs: changes
+    if: needs.changes.outputs.agents_common == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv python install 3.11
+      - run: uv sync --all-packages
+      - run: uv run pytest agents/common
+
   test-prospector:
     needs: changes
     if: needs.changes.outputs.prospector == 'true'
@@ -119,7 +139,7 @@ jobs:
   # (skipped path-filtered jobs count as passing).
   ci-ok:
     if: always()
-    needs: [changes, lint, test-shared, test-pipelines, test-prospector]
+    needs: [changes, lint, test-shared, test-pipelines, test-agents-common, test-prospector]
     runs-on: ubuntu-latest
     steps:
       - name: Check job results

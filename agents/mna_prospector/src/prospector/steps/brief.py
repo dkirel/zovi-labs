@@ -6,14 +6,14 @@ from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from datetime import date
 from typing import Any
 
+from agents_common.prompting import sections, untrusted
+from agents_common.schemas import StrictModel
+from agents_common.utils.text import label
 from prospector.config import FocusConfig
 from prospector.evidence.pack import EvidencePack
 from prospector.evidence.render import render_claims
-from prospector.prompting import sections, untrusted
-from prospector.schemas import StrictModel
 from prospector.steps.challenge import require_known
 from prospector.steps.grade import DimensionOutcome, GateOutcome
-from prospector.utils.text import label
 
 MAX_REASONS = 3
 FOUNDER_QUESTIONS = 3

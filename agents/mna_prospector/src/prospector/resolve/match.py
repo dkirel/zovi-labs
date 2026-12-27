@@ -10,8 +10,8 @@ from typing import Literal
 
 from rapidfuzz import fuzz
 
+from agents_common.utils.urls import registrable_domain
 from prospector.resolve.normalize import normalize_address, normalize_name, normalize_phone
-from prospector.utils.urls import registrable_domain
 
 Decision = Literal["same", "different", "review"]
 # A domain is judged by its listings' names only when there are enough of them to compare.

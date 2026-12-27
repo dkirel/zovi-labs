@@ -10,6 +10,7 @@ from datetime import datetime
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
+from agents_common.utils.text import label, words
 from prospector.config import DimensionConfig, GateConfig, ResolvedConfig
 from prospector.db.models import (
     Brand,
@@ -39,7 +40,6 @@ from prospector.report.models import (
 from prospector.steps.brief import what_we_do_not_know
 from prospector.steps.grade import DimensionOutcome, GateOutcome
 from prospector.steps.score import RecommendationResult, recommendation_sort_key
-from prospector.utils.text import label, words
 
 
 def build_report(session: Session, config: ResolvedConfig, now: datetime) -> LeadReport:
