@@ -30,7 +30,7 @@ def test_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     assert settings.anthropic_api_key is None
     assert settings.langfuse_public_key is None
     assert settings.langfuse_secret_key is None
-    assert settings.langfuse_base_url == "https://cloud.langfuse.com"
+    assert settings.langfuse_base_url == "https://us.cloud.langfuse.com"
     assert settings.mlflow_tracking_uri == "http://localhost:5000"
     assert settings.log_level == "INFO"
 

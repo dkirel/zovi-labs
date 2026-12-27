@@ -6,11 +6,15 @@ project's schemas and tools. They do not judge the quality of the answers.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
+from _pytest.capture import CaptureManager
+from langfuse import Langfuse, propagate_attributes
 from langgraph.checkpoint.sqlite import SqliteSaver
 from prospector_world import FIXTURE_CONFIG, GOOD, dining_world, make_services, make_sessions
 from pydantic import BaseModel
@@ -21,7 +25,9 @@ from prospector.db.models import ModelCall
 from prospector.graph import build_graph
 from prospector.llm.costs import CostMeter
 from prospector.llm.gateway import CallContext, ModelGateway
+from prospector.llm.provider import Provider
 from prospector.llm.providers import api_key, make_provider, make_search_provider
+from prospector.llm.tracing import TracedProvider, open_langfuse
 from prospector.runner import execute_run, queue_url, start_run
 from prospector.services import Services
 from prospector.settings import ProspectorSettings
@@ -31,10 +37,58 @@ pytestmark = pytest.mark.live
 
 MAX_COST_USD = 1.0
 
+Trace = Callable[[Provider, ModelConfig], Provider]
+
 
 class Verdict(BaseModel):
     supported: bool
     missing_detail: str | None
+
+
+@pytest.fixture(scope="module")
+def langfuse(request: pytest.FixtureRequest) -> Iterator[Langfuse | None]:
+    try:
+        client = open_langfuse(ProspectorSettings(), "live-tests")
+    except RuntimeError as error:
+        pytest.fail(str(error))
+    if client is None:
+        _tell(request, "Not traced: no Langfuse keys in .env")
+    yield client
+    if client:
+        client.flush()
+
+
+@pytest.fixture(scope="module")
+def session_id() -> str:
+    """Groups the traces of one `make test-live` in Langfuse."""
+    return f"live-tests-{datetime.now(UTC):%Y%m%d-%H%M%S}"
+
+
+@pytest.fixture(autouse=True)
+def traced(
+    request: pytest.FixtureRequest, langfuse: Langfuse | None, session_id: str
+) -> Iterator[Trace]:
+    """Make each test one trace. Returns how to add a provider's calls to it."""
+    if langfuse is None:
+        yield lambda provider, models: provider
+        return
+    name = request.node.name
+    with (
+        propagate_attributes(session_id=session_id, trace_name=name),
+        langfuse.start_as_current_observation(name=name),
+    ):
+        yield lambda provider, models: TracedProvider(provider, models, langfuse)
+        _tell(request, f"Trace: {langfuse.get_trace_url()}")
+
+
+def _tell(request: pytest.FixtureRequest, line: str) -> None:
+    """Print a line even when the test passes."""
+    reporter = request.config.pluginmanager.getplugin("terminalreporter")
+    capture = request.config.pluginmanager.getplugin("capturemanager")
+    if isinstance(reporter, pytest.TerminalReporter) and isinstance(capture, CaptureManager):
+        with capture.global_and_fixture_disabled():
+            reporter.ensure_newline()
+            reporter.write_line(line)
 
 
 @pytest.fixture
@@ -44,7 +98,9 @@ def diners_config() -> ResolvedConfig:
 
 
 @pytest.fixture
-def services(tmp_path: Path, diners_config: ResolvedConfig, chosen_models: ModelConfig) -> Services:
+def services(
+    tmp_path: Path, diners_config: ResolvedConfig, chosen_models: ModelConfig, traced: Trace
+) -> Services:
     """The fixture campaign and its made-up web pages, answered by the real models."""
     settings = ProspectorSettings()
     models = chosen_models
@@ -58,11 +114,13 @@ def services(tmp_path: Path, diners_config: ResolvedConfig, chosen_models: Model
     meter = CostMeter("command", MAX_COST_USD)
     return replace(
         make_services(sessions, fake, web, config=config),
-        gateway=ModelGateway(make_provider(models, settings), sessions, models, meter),
+        gateway=ModelGateway(
+            traced(make_provider(models, settings), models), sessions, models, meter
+        ),
     )
 
 
-def test_a_web_search(tmp_path: Path, chosen_models: ModelConfig) -> None:
+def test_a_web_search(tmp_path: Path, chosen_models: ModelConfig, traced: Trace) -> None:
     models = chosen_models
     settings = ProspectorSettings()
     if models.search_tool is None:
@@ -70,12 +128,13 @@ def test_a_web_search(tmp_path: Path, chosen_models: ModelConfig) -> None:
     searcher = models.search_tool.provider or models.provider
     if not api_key(searcher, settings):
         pytest.fail(f"set the API key for {searcher} in .env to run live tests")
+    search_provider = make_search_provider(models, settings)
     gateway = ModelGateway(
-        make_provider(models, settings),
+        traced(make_provider(models, settings), models),
         make_sessions(tmp_path / "app.db"),
         models,
         CostMeter("command", MAX_COST_USD),
-        make_search_provider(models, settings),
+        traced(search_provider, models) if search_provider else None,
     )
     assert gateway.search("Overture Maps Foundation", "US", CallContext())
 

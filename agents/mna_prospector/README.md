@@ -29,7 +29,7 @@ It runs end to end, but it has only been tested offline, with a scripted model a
 | M3 Business registries and Form D | Not built. The report says these were not checked |
 | M4 Investigator with budgets and resume | Built. No live run yet |
 | M5 Review UI | Not built. The report file stands in for it |
-| M6 Evals, Docker image, tracing | Not built |
+| M6 Evals, Docker image, tracing | Only tracing of the live tests |
 
 Pages that need JavaScript to show their text are not rendered, so some modern sites give little evidence.
 
@@ -159,4 +159,23 @@ uv run pytest agents/mna_prospector
 make lint
 ```
 
-Tests use synthetic pages and a scripted model. They never use the network or a paid API. The Postgres tests need `TEST_DATABASE_URL`, and **they drop the `prospector` schema's tables in that database**, so never point it at your working one. They are skipped locally when it is unset, and CI treats a skip as a failure.
+Tests use synthetic pages and a scripted model. They never use the network or a paid API, apart from the [live tests](#live-tests). The Postgres tests need `TEST_DATABASE_URL`, and **they drop the `prospector` schema's tables in that database**, so never point it at your working one. They are skipped locally when it is unset, and CI treats a skip as a failure.
+
+### Live tests
+
+```bash
+make test-live
+```
+
+This sends real, paid requests to the model profile you chose. To see every call in [Langfuse](https://langfuse.com), with its prompt, answer, tokens and cost:
+
+1. Sign up in the US region, at [us.cloud.langfuse.com](https://us.cloud.langfuse.com). The free plan is enough. Create a project, and an API key in its settings.
+2. Set `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` in `.env`.
+3. Only for a project in another region or on your own server, set its address in `agents/conf/local/settings.yaml`, for example:
+
+   ```yaml
+   observability:
+     langfuse_base_url: https://cloud.langfuse.com
+   ```
+
+Each test prints a link to its trace. Traces are in the `live-tests` environment, and one `make test-live` is one session. Without keys the tests run untraced and say so. With keys that do not work they fail before any paid call. Other commands are never traced.

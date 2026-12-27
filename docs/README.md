@@ -18,3 +18,4 @@ Design notes and decisions.
 - [0006: Prospector model providers](decisions/0006-prospector-model-providers.md)
 - [0007: Prospector search providers](decisions/0007-prospector-search-providers.md)
 - [0008: Agent config in agents/conf, secrets in .env](decisions/0008-settings-and-secrets.md)
+- [0009: Langfuse traces the Prospector live tests only](decisions/0009-prospector-live-test-tracing.md)
