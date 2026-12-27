@@ -28,6 +28,7 @@ jobs:
             root: &root
               - 'pyproject.toml'
               - 'uv.lock'
+              - 'config.yaml'
               - '.github/workflows/ci.yml'
             shared:
               - *root

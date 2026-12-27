@@ -21,6 +21,9 @@ It is standalone: do not import from or reference any other repository.
 - Each project keeps its own Dockerfile next to its code, built from the repo root
   so `shared/` is included. `deploy/` only orchestrates.
 - Never commit secrets or data. Use `.env` (git-ignored) and keep `.env.example` up to date.
+- `.env` holds secrets only. Every other setting goes in the root `config.yaml`, grouped under
+  `observability` (shared) or a section named after the project, and is marked with a `ConfigKey`
+  in the project's settings class.
 - Every project has a README covering what it does, how to run it, and how to test it.
 
 ## Tooling

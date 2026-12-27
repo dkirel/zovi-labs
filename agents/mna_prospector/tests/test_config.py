@@ -135,7 +135,9 @@ def test_tighter_focus_override_changes_effective_policy(
     assert (recommendation.min_coverage, recommendation.min_fit_floor) == expected
 
 
-def test_config_dir_is_read_from_dotenv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_config_dir_is_read_from_the_root_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     root = tmp_path / "custom"
     shutil.copytree(CONFIG_DIR, root)
     campaign_path = root / "campaigns" / "v1.yaml"
@@ -143,7 +145,8 @@ def test_config_dir_is_read_from_dotenv(tmp_path: Path, monkeypatch: pytest.Monk
     campaign = yaml.safe_load((root / "campaigns" / "custom.yaml").read_text(encoding="utf-8"))
     campaign["name"] = "custom"
     (root / "campaigns" / "custom.yaml").write_text(yaml.safe_dump(campaign), encoding="utf-8")
-    (tmp_path / ".env").write_text(f"PROSPECTOR_CONFIG_DIR={root}\n", encoding="utf-8")
+    settings = {"prospector": {"paths": {"config_dir": str(root)}}}
+    (tmp_path / "config.yaml").write_text(yaml.safe_dump(settings), encoding="utf-8")
     monkeypatch.delenv("PROSPECTOR_CONFIG_DIR", raising=False)
     monkeypatch.chdir(tmp_path)
 

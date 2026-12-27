@@ -30,7 +30,7 @@ fmt: ## Format and auto-fix lint issues
 test: ## Run all offline tests
 	uv run pytest
 
-test-live: ## Send real requests to the models of PROSPECTOR_MODEL_PROFILE
+test-live: ## Send real requests to the models of the profile chosen in config.yaml
 	uv run pytest agents/mna_prospector -m live -v
 
 prospector-migrate: ## Upgrade the Prospector application schema to the latest revision

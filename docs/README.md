@@ -17,3 +17,4 @@ Design notes and decisions.
 - [0005: Prospector reference data is derived, not committed](decisions/0005-prospector-reference-data.md)
 - [0006: Prospector model providers](decisions/0006-prospector-model-providers.md)
 - [0007: Prospector search providers](decisions/0007-prospector-search-providers.md)
+- [0008: Settings in config.yaml, secrets in .env](decisions/0008-settings-and-secrets.md)

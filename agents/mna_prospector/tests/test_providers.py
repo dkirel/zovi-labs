@@ -108,9 +108,10 @@ def test_native_search_needs_a_provider_that_has_it(monkeypatch: pytest.MonkeyPa
         load_models("gemini", monkeypatch, "other")
 
 
-def test_tavily_is_the_default(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_tavily_is_the_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("PROSPECTOR_WEB_SEARCH")
-    assert ProspectorSettings(_env_file=None).web_search == "tavily"  # pyright: ignore[reportCallIssue]
+    assert ProspectorSettings().web_search == "tavily"
 
 
 def test_pacing_is_shared_by_the_roles_of_one_model() -> None:

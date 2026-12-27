@@ -234,7 +234,7 @@ class ModelConfig(ConfigFile):
     max_output_tokens: dict[str, int] = Field(default_factory=dict)
     prices: dict[str, ModelPrice]
     # In a profile, the model provider's own search. `load_config` replaces it with the search that
-    # `PROSPECTOR_WEB_SEARCH` picks, or with None when web search is off.
+    # `prospector.web_search.provider` picks, or with None when web search is off.
     search_tool: SearchToolConfig | None = None
     # Whether `discover` searches too. Each page it finds costs a model call, which a low daily
     # quota may not allow.
@@ -311,7 +311,7 @@ def load_config(campaign_name: str, config_dir: Path | None = None) -> ResolvedC
     """Load and validate one campaign and its referenced configuration files.
 
     The returned policy is the effective one, with any focus overrides applied. The model profile
-    comes from `PROSPECTOR_MODEL_PROFILE`, and its search tool from `PROSPECTOR_WEB_SEARCH`.
+    and its search tool are the ones chosen in the root `config.yaml`.
     """
     settings = ProspectorSettings()
     root = config_dir or settings.config_dir or DEFAULT_CONFIG_DIR
@@ -333,7 +333,7 @@ def load_config(campaign_name: str, config_dir: Path | None = None) -> ResolvedC
         if search_tool is None:
             raise ValueError(
                 f"model profile {settings.model_profile!r} has no web search of its own: "
-                "set PROSPECTOR_WEB_SEARCH to tavily or off"
+                "set prospector.web_search.provider to tavily or off in config.yaml"
             )
     else:
         search_tool = load(SearchConfig, f"search/{settings.web_search}").search_tool

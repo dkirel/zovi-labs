@@ -44,7 +44,7 @@ Run everything from the repository root.
 5. `uv run prospector sync` fetches the reference data described below. It is free and takes a few minutes the first time.
 6. `uv run prospector check` confirms the config, prices, database and key without spending anything.
 
-`PROSPECTOR_OPERATOR_CONTACT` is optional. If you set it, every website that is visited sees it.
+Settings that are not secrets are in the `prospector` section of the root [`config.yaml`](../../config.yaml). `identity.operator_contact` there is optional. If you set it, every website that is visited sees it.
 
 ## Run
 
@@ -83,26 +83,26 @@ This discovers, screens and investigates, then writes the report to `agents/mna_
 
 ## Switch models
 
-`PROSPECTOR_MODEL_PROFILE` in `.env` names a file in `config/models/`. That file sets the provider, the model for each role, prices and limits.
+`prospector.models.profile` in the root `config.yaml` names a file in `config/models/`. That file sets the provider, the model for each role, prices and limits.
 
 | Profile | Provider | Use it for |
 |---|---|---|
 | `anthropic` (default) | Anthropic SDK | Real research |
 | `gemini` | Gemini, through LangChain | Demos, and cheap checks that the workflow runs |
 
-To test on Gemini's free tier, create a key in [Google AI Studio](https://aistudio.google.com/apikey), then set `GOOGLE_API_KEY` and `PROSPECTOR_MODEL_PROFILE=gemini`. For web search, see [below](#web-search). Run `make test-live`: it sends real requests, including one web search unless search is off, but reads only made-up web pages.
+To test on Gemini's free tier, create a key in [Google AI Studio](https://aistudio.google.com/apikey), then set `GOOGLE_API_KEY` in `.env` and `prospector.models.profile: gemini` in `config.yaml`. For web search, see [below](#web-search). Run `make test-live`: it sends real requests, including one web search unless search is off, but reads only made-up web pages.
 
 - **Data:** Google may use free-tier content to improve its products, and people may read it. Do not research confidential targets with it.
 - **Quota:** the free tier limits requests per minute and per day. The profile paces requests, and a run that uses up the day's quota pauses. Run the same command again the next day.
 - **Cost:** reported costs use the paid rates, although the free tier charges nothing. `--max-cost` therefore still protects you if billing is on.
 - **Discovery:** `discover` uses map data only, because every page that a search finds costs a Gemini request. Set `search_in_discovery: true` in the profile to search there too.
-- **Mixed results:** screening verdicts and claims are stored per campaign, not per model. Use a separate `DATABASE_URL` and `PROSPECTOR_SQLITE_CHECKPOINT_PATH` for test runs, so that they do not end up in real briefs.
+- **Mixed results:** screening verdicts and claims are stored per campaign, not per model. Use a separate `DATABASE_URL` and `prospector.checkpoints.sqlite_path` for test runs, so that they do not end up in real briefs.
 
 To add another provider, follow the steps in `src/prospector/llm/providers/__init__.py`.
 
 ## Web search
 
-The investigator has a `web_search` tool, and `discover` searches for businesses that people write about. `PROSPECTOR_WEB_SEARCH` in `.env` picks who runs the searches. It does not depend on the model.
+The investigator has a `web_search` tool, and `discover` searches for businesses that people write about. `prospector.web_search.provider` in the root `config.yaml` picks who runs the searches. It does not depend on the model.
 
 | Value | Searches with | Needs |
 |---|---|---|

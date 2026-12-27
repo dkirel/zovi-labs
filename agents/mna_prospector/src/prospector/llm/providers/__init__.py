@@ -10,11 +10,11 @@ To add a provider that LangChain supports:
 3. Describe what is special about it in an `Integration`, in a module next to `gemini.py`.
 4. Add it to `PROVIDERS` below.
 5. Add a profile to `config/models/`, with a model for each role and their prices.
-6. Run `make test-live` with `PROSPECTOR_MODEL_PROFILE` set to that profile.
+6. Run `make test-live` with `prospector.models.profile` in `config.yaml` set to it.
 
 A search provider only runs web searches, and works with every model provider. To add one, write a
 client like `tavily.py`, add its key as above, add it to `SEARCH_PROVIDERS`, and add a file to
-`config/search/`. `PROSPECTOR_WEB_SEARCH` picks the file.
+`config/search/`. `prospector.web_search.provider` picks the file.
 """
 
 from __future__ import annotations
@@ -90,7 +90,8 @@ def require_search_key(models: ModelConfig, settings: ProspectorSettings) -> Non
     if name is not None and api_key(name, settings) is None:
         variable = SEARCH_PROVIDERS[name].key_setting.upper()
         raise ProviderSetupError(
-            f"no API key for web search: set {variable} in .env, or PROSPECTOR_WEB_SEARCH=off"
+            f"no API key for web search: set {variable} in .env, or "
+            "prospector.web_search.provider: off in config.yaml"
         )
 
 

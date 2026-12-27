@@ -31,6 +31,9 @@ make setup             # install all packages, dev tools and pre-commit hooks
 make test              # run the test suite
 ```
 
+Secrets go in `.env`. All other settings are in [`config.yaml`](config.yaml), grouped by project and
+topic. An environment variable overrides either file.
+
 Other commands: `make lint` (ruff + pyright) and `make fmt` (format and auto-fix).
 
 Pipelines: `make forecast-daily`, `make forecast-m5`, `make forecast-monthly` and

@@ -34,7 +34,7 @@ def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[object]):
         report.longrepr = (str(item.fspath), 0, "postgres-marked tests must not be skipped in CI")
 
 
-# Offline tests must not depend on the developer's own `.env`, and some load config on import.
+# Offline tests must not depend on the developer's own choices, and some load config on import.
 _CHOSEN = ProspectorSettings()
 os.environ["PROSPECTOR_MODEL_PROFILE"] = "anthropic"
 os.environ["PROSPECTOR_WEB_SEARCH"] = "native"

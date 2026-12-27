@@ -47,7 +47,10 @@ def test_a_missing_search_key_stops_a_command_before_it_starts(
     monkeypatch.setenv("PROSPECTOR_WEB_SEARCH", "tavily")
     result = CliRunner().invoke(app, arguments)
     assert result.exit_code == 1
-    assert "set TAVILY_API_KEY in .env, or PROSPECTOR_WEB_SEARCH=off" in result.output
+    assert (
+        "set TAVILY_API_KEY in .env, or prospector.web_search.provider: off in config.yaml"
+        in result.output
+    )
     # With search off, the key is not needed and the next problem is reported.
     monkeypatch.setenv("PROSPECTOR_WEB_SEARCH", "off")
     assert "DATABASE_URL is not set" in CliRunner().invoke(app, arguments).output

@@ -1,4 +1,4 @@
-"""Live checks of the model profile chosen in `.env`. Never part of `make test`.
+"""Live checks of the model profile chosen in `config.yaml`. Never part of `make test`.
 
 They send real requests with `make test-live`, and prove that the provider works with this
 project's schemas and tools. They do not judge the quality of the answers.
