@@ -38,7 +38,13 @@ REQUEST = ProviderRequest(
 )  # fmt: skip
 RESULTS = {
     "results": [
-        {"url": "https://a.com/", "title": "A", "content": "text", "score": 0.9},
+        {
+            "url": "https://a.com/",
+            "title": "A",
+            "content": "text",
+            "score": 0.9,
+            "published_date": "Tue, 11 Mar 2025 17:00:00 GMT",
+        },
         {"url": "https://www.yelp.com/biz/a", "title": "A on Yelp", "content": "", "score": 0.8},
     ]
 }
@@ -85,7 +91,7 @@ def test_a_search_sends_the_query_and_returns_links() -> None:
     api = Api(httpx.Response(200, json=RESULTS))
     reply = client(api).send(REQUEST)
     assert reply.search_hits() == [
-        SearchHit("https://a.com/", "A"),
+        SearchHit("https://a.com/", "A", "Tue, 11 Mar 2025 17:00:00 GMT"),
         SearchHit("https://www.yelp.com/biz/a", "A on Yelp"),
     ]
     assert reply.usage == Usage(web_search_requests=1)
@@ -93,6 +99,8 @@ def test_a_search_sends_the_query_and_returns_links() -> None:
     assert sent.headers["Authorization"] == "Bearer test-key"
     body = json.loads(sent.content)
     assert (body["query"], body["search_depth"]) == ("tacos Austin", "basic")
+    # Without this, results carry no dates.
+    assert body["include_published_date"] is True
 
 
 @pytest.mark.parametrize(

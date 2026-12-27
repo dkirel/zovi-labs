@@ -44,6 +44,7 @@ class TavilyClient:
                 "query": request.messages[0]["content"],
                 "search_depth": request.search.tool_version,
                 "max_results": MAX_RESULTS,
+                "include_published_date": True,
             }
         )
         try:
