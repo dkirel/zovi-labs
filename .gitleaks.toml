@@ -11,6 +11,12 @@ regex = '''\bsk-ant-[A-Za-z0-9_-]{20,}'''
 keywords = ["sk-ant-"]
 
 [[rules]]
+id = "gemini-auth-key"
+description = "Gemini key in the newer AQ. format. The defaults know the older AIza one"
+regex = '''\bAQ\.[A-Za-z0-9_-]{30,}'''
+keywords = ["AQ."]
+
+[[rules]]
 id = "tavily-key"
 description = "Tavily API key"
 regex = '''\btvly-[A-Za-z0-9_-]{16,}'''
@@ -29,7 +35,7 @@ regex = '''\b(?:postgres(?:ql)?(?:\+\w+)?|https?|socks5h?)://[^\s:/@"'<>]+:([^\s
 secretGroup = 1
 keywords = ["postgres", "http", "socks5"]
 
-    # Placeholders for local databases, CI and tests.
+    # Placeholders for local databases, CI and tests, and template fields such as {password}.
     [[rules.allowlists]]
     regexTarget = "secret"
-    regexes = ['''^(?:password|prospector|secret)$''']
+    regexes = ['''^(?:password|prospector|secret|\{[^{}]+\})$''']
