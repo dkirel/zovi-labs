@@ -64,11 +64,10 @@ workspace member or CI job). See [pipelines/README.md](pipelines/README.md).
 
 1. Create `agents/<name>/` with its own `pyproject.toml` and the standard files
    (`graph.py`, `state.py`, `nodes.py`, `tools.py`, `prompts/`, `tests/`).
-2. Add `"agents/<name>"` to `members` in the root `pyproject.toml`.
-3. Run `make setup`.
-4. Add a README and a CI path filter. See [agents/README.md](agents/README.md).
+2. Run `make setup`.
+3. Add a README and a CI path filter. See [agents/README.md](agents/README.md).
 
-Apps follow the same pattern. See [apps/README.md](apps/README.md).
+Apps follow a similar pattern. See [apps/README.md](apps/README.md).
 
 ## License
 

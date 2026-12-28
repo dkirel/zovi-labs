@@ -21,7 +21,8 @@ jobs:
       shared: ${{ steps.filter.outputs.shared }}
       pipelines: ${{ steps.filter.outputs.pipelines }}
       agents_common: ${{ steps.filter.outputs.agents_common }}
-      prospector: ${{ steps.filter.outputs.prospector }}
+      # The agents to test, such as ["mna_prospector"].
+      agents: ${{ steps.agents.outputs.changes }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
@@ -44,12 +45,24 @@ jobs:
               - *root
               - 'shared/**'
               - 'agents/**'
-            prospector:
-              - *root
-              - 'shared/**'
-              - 'agents/common/**'
-              - 'agents/conf/**'
+      # One filter for each agent, named after its folder. `test-agent` runs once for each match.
+      - uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
+        id: agents
+        with:
+          filters: |
+            mna_prospector:
+              - &every-agent
+                - 'pyproject.toml'
+                - 'uv.lock'
+                - '.github/workflows/ci.yml'
+                - 'shared/**'
+                - 'agents/common/**'
+                - 'agents/conf/**'
               - 'agents/mna_prospector/**'
+            # To add an agent:
+            # <name>:
+            #   - *every-agent
+            #   - 'agents/<name>/**'
 
   lint:
     runs-on: ubuntu-latest
@@ -126,9 +139,14 @@ jobs:
       - run: uv sync --all-packages
       - run: uv run pytest agents/common
 
-  test-prospector:
+  test-agent:
     needs: changes
-    if: needs.changes.outputs.prospector == 'true'
+    # An empty matrix is an error.
+    if: needs.changes.outputs.agents != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        agent: ${{ fromJSON(needs.changes.outputs.agents) }}
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -154,13 +172,13 @@ jobs:
           enable-cache: true
       - run: uv python install 3.11
       - run: uv sync --all-packages
-      - run: uv run pytest agents/mna_prospector
+      - run: uv run pytest agents/${{ matrix.agent }}
 
   # Single stable check for branch protection: passes when every job that ran passed
-  # (skipped path-filtered jobs count as passing).
+  # (skipped path-filtered jobs count as passing). `test-agent` fails if it fails for any agent.
   ci-ok:
     if: always()
-    needs: [changes, lint, secrets, test-shared, test-pipelines, test-agents-common, test-prospector]
+    needs: [changes, lint, secrets, test-shared, test-pipelines, test-agents-common, test-agent]
     runs-on: ubuntu-latest
     steps:
       - name: Check job results

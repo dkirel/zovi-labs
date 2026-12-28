@@ -31,7 +31,7 @@ It is standalone: do not import from or reference any other repository.
 - Every project has a README covering what it does, how to run it, and how to test it.
 
 ## Tooling
-- Python 3.11+, managed with uv as a workspace (root `pyproject.toml` lists all members).
+- Python 3.11+, managed with uv as a workspace (its members are in the root `pyproject.toml`).
 - Kedro is required for all ML pipelines in `pipelines/`. Do not build pipelines with plain scripts or other orchestrators.
 - LangGraph is required for all agentic workflows in `agents/`.
 - ruff for lint and format, pyright for types, pytest for tests, pre-commit hooks.
@@ -79,6 +79,7 @@ It is standalone: do not import from or reference any other repository.
 - Before finishing any task: run `make lint` and `make test` and fix failures.
 - Runtime baselines for pipelines live in `docs/benchmarks/` (e.g. `forecasting-runtimes.md`).
   Check them before judging whether a run is slow, and add a row after every full run you do.
-- When adding a project, register it in the root uv workspace and add it to CI path filters.
+- When adding a project, add it to CI path filters, and register it in the root uv workspace
+  (`agents/*` already covers agents).
 - After opening a pull request, always watch it (subscribe to its activity) and fix CI
   failures and review feedback until it is green and ready to merge. Do this without being asked.
