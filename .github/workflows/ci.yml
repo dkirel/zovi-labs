@@ -11,6 +11,8 @@ permissions:
   contents: read
   pull-requests: read
 
+# Actions are pinned to a commit, because a tag can be moved to other code. To update one, change
+# both the commit and the version in its comment.
 jobs:
   # Detect which projects changed. Root tooling changes (pyproject, lockfile, CI) run everything.
   changes:
@@ -21,8 +23,8 @@ jobs:
       agents_common: ${{ steps.filter.outputs.agents_common }}
       prospector: ${{ steps.filter.outputs.prospector }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dorny/paths-filter@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dorny/paths-filter@0e4a8c6effa4802afeda77dc8d303f8176d7dfad # v3.0.4
         id: filter
         with:
           filters: |
@@ -52,8 +54,8 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with:
           enable-cache: true
       - run: uv python install 3.11
@@ -64,13 +66,32 @@ jobs:
           uv run ruff format --check .
           uv run pyright
 
+  # Scans all history, not only the changes: a secret that was deleted later can still be read there.
+  secrets:
+    runs-on: ubuntu-latest
+    env:
+      # Keep the version the same as in .pre-commit-config.yaml.
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: Install gitleaks
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tar.gz" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+      - name: Scan for secrets
+        run: '"$RUNNER_TEMP/gitleaks" git --redact --verbose .'
+
   test-shared:
     needs: changes
     if: needs.changes.outputs.shared == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with:
           enable-cache: true
       - run: uv python install 3.11
@@ -84,8 +105,8 @@ jobs:
     env:
       KEDRO_DISABLE_TELEMETRY: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with:
           enable-cache: true
       - run: uv python install 3.11
@@ -97,8 +118,8 @@ jobs:
     if: needs.changes.outputs.agents_common == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with:
           enable-cache: true
       - run: uv python install 3.11
@@ -127,8 +148,8 @@ jobs:
       TEST_DATABASE_URL: postgresql://prospector:prospector@localhost:5432/prospector_test
       CI: "true"
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with:
           enable-cache: true
       - run: uv python install 3.11
@@ -139,7 +160,7 @@ jobs:
   # (skipped path-filtered jobs count as passing).
   ci-ok:
     if: always()
-    needs: [changes, lint, test-shared, test-pipelines, test-agents-common, test-prospector]
+    needs: [changes, lint, secrets, test-shared, test-pipelines, test-agents-common, test-prospector]
     runs-on: ubuntu-latest
     steps:
       - name: Check job results

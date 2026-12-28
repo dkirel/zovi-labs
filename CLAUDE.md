@@ -23,6 +23,8 @@ It is standalone: do not import from or reference any other repository.
 - Each project keeps its own Dockerfile next to its code, built from the repo root
   so `shared/` is included. `deploy/` only orchestrates.
 - Never commit secrets or data. Use `.env` (git-ignored) and keep `.env.example` up to date.
+  gitleaks checks every commit and CI run. When you add a provider, check that `.gitleaks.toml` or
+  the gitleaks defaults recognise its keys.
 - `.env` holds secrets only. Agent settings go in `agents/conf/`, laid out like Kedro's `conf/`:
   committed values in `base/` (shared ones at the top, each agent's in `base/<name>/`), personal ones in
   the git-ignored `local/`. Mark each with a `ConfigKey` in the agent's settings class.
