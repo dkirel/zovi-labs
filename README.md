@@ -68,3 +68,7 @@ workspace member or CI job). See [pipelines/README.md](pipelines/README.md).
 3. Add a README and a CI path filter. See [agents/README.md](agents/README.md).
 
 Apps follow a similar pattern. See [apps/README.md](apps/README.md).
+
+## License
+
+[MIT](LICENSE). Datasets that the pipelines download keep their own licenses.
