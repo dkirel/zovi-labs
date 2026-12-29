@@ -174,7 +174,7 @@ agents/mna_prospector/
   CLAUDE.md                  # Prospector-only rules; the root file still applies
   SPEC.md
   README.md
-  Dockerfile                 # added in M6, built from the repo root
+  Dockerfile                 # built from the repo root
   pyproject.toml
   alembic.ini
   migrations/
@@ -223,7 +223,7 @@ Keep these minimal and call them out in the pull request:
 |---|---|---|
 | Root `pyproject.toml`, `uv.lock` | Nothing by hand: `agents/*` covers this folder, and `uv lock` updates the lockfile | M0 |
 | `.github/workflows/ci.yml` | A path filter for the `test-agent` job, which `ci-ok` needs. The review app needs a job of its own, **added to `ci-ok.needs`** | M0, M5 |
-| `deploy/docker-compose.yml` | Enable the commented-out Postgres service and volume; bind it to localhost | M0 |
+| `deploy/docker-compose.yml` | Enable the commented-out Postgres service and volume; bind it to localhost. Services that run the CLI and its migrations in a container | M0, M6 |
 | `.env.example` | Prospector secrets, with placeholders only | M0 |
 | `agents/conf/` | All Prospector config, in `base/mna_prospector/` | M0 |
 | `agents/common/` | Whatever is not specific to Prospector | Any |

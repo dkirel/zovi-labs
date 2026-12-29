@@ -29,7 +29,7 @@ It runs end to end, but it has only been tested offline, with a scripted model a
 | M3 Business registries and Form D | Not built. The report says these were not checked |
 | M4 Investigator with budgets and resume | Built. No live run yet |
 | M5 Review UI | Not built. The report file stands in for it |
-| M6 Evals, Docker image, tracing | Only tracing of the live tests |
+| M6 Evals, Docker image, tracing | The Docker image, and tracing of the live tests |
 
 Pages that need JavaScript to show their text are not rendered, so some modern sites give little evidence.
 
@@ -43,6 +43,20 @@ Run everything from inside the repository. `make` needs its root.
 4. `make migrate`
 5. `uv run prospector sync` fetches the reference data described below. It is free and takes a few minutes the first time.
 6. `uv run prospector check` confirms the config, prices, database and key without spending anything.
+
+### With Docker only
+
+On a machine without `uv` and `make`, run everything in a container. Do step 2 above, then:
+
+```bash
+docker compose -f deploy/docker-compose.yml run --rm --build prospector-migrate
+docker compose -f deploy/docker-compose.yml run --rm prospector sync
+docker compose -f deploy/docker-compose.yml run --rm prospector check
+```
+
+The first command builds the image, starts Postgres and creates the tables. Repeat it after pulling new code. For every other command in this file, replace `uv run prospector` with `docker compose -f deploy/docker-compose.yml run --rm prospector`. `.env`, `agents/conf/` and the data folder are shared with the container, so changes to config need no build and reports appear in the usual folder. Checkpoints are kept in Postgres instead of SQLite.
+
+### Config
 
 Config is in [`agents/conf/base/mna_prospector/`](../conf/base/mna_prospector/): `settings.yaml` says how to run, and the other files what to look for and how to judge it. Put your own values in the git-ignored `agents/conf/local/mna_prospector/`, as described in [Configuration](../README.md#configuration). Paths below that start with `conf/` are in `agents/`.
 
