@@ -23,5 +23,24 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
 
+  # The M&A Prospector CLI, for machines that cannot run it directly. Started only on request:
+  #   docker compose -f deploy/docker-compose.yml run --rm prospector check
+  prospector:
+    image: ghcr.io/astral-sh/uv:python3.11-bookworm-slim
+    profiles: [tools]
+    # Shares Postgres's network, so the localhost address of DATABASE_URL in .env works here too.
+    network_mode: service:postgres
+    working_dir: /repo
+    volumes:
+      - ..:/repo
+      - prospector-venv:/venv
+    environment:
+      UV_PROJECT_ENVIRONMENT: /venv
+      UV_LINK_MODE: copy
+      # SQLite files are unreliable in folders shared with Windows or macOS.
+      PROSPECTOR_CHECKPOINTER: postgres
+    entrypoint: [uv, run, --frozen, --package, prospector, --no-dev, prospector]
+
 volumes:
   postgres-data:
+  prospector-venv:
