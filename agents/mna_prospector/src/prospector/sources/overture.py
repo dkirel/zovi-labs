@@ -184,6 +184,8 @@ def _query(
     try:
         if source.startswith("s3://"):
             connection.execute("INSTALL httpfs; LOAD httpfs; SET s3_region='us-west-2'")
+            # Many downloads run at once, and in Docker some of their DNS lookups fail.
+            connection.execute("SET http_retries=10")
         literal = "'" + source.replace("'", "''") + "'"
         yield connection.execute(query.format(source=literal), dict(values))
     finally:
