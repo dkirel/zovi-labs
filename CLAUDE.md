@@ -49,6 +49,16 @@ It is standalone: do not import from or reference any other repository.
 - Tests must run without network or API keys.
 - Config goes in `agents/conf/base/<name>/`, not in the agent's own folder.
 
+## Langfuse skill
+`.claude/skills/langfuse/` is a copy of Langfuse's own skill (see `.claude/skills/README.md`). Use it for
+Langfuse docs and for reading traces. Where it disagrees with this repo, this repo wins:
+- Trace with `TracedProvider` from `agents_common`, not a framework integration or LangChain callback (`docs/decisions/0009-prospector-live-test-tracing.md`).
+- Only live tests are traced. Do not trace anything else, or run live tests to check a trace, unless asked:
+  traces hold whole prompts, and live tests cost money.
+- Prompts stay in each agent's `prompts/`. Do not move them to Langfuse prompt management.
+- The server is `langfuse_base_url` in `agents/conf/base/settings.yaml` (US), not the EU one in the skill's examples.
+- Change the Langfuse SDK version only when the task is about that.
+
 ## Pipeline convention (pipelines/)
 - `pipelines/` is one Kedro project. Each pipeline family (e.g. `forecasting`) is a subpackage
   `src/ml_pipelines/<family>/` with its Kedro pipelines in `src/ml_pipelines/<family>/pipelines/<stage>/`
