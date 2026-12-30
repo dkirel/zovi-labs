@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,11 @@ def write_conf(root: Path, name: str, text: str) -> None:
     file = root / "agents/conf" / name
     file.parent.mkdir(parents=True, exist_ok=True)
     file.write_text(text, encoding="utf-8")
+
+
+def native(path: str) -> str:
+    """A pattern for a path as error messages show it: with `\\` on Windows."""
+    return re.escape(str(Path(path)))
 
 
 def test_defaults(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -91,9 +97,9 @@ def test_what_config_leaves_out_keeps_its_default(
         ("observability: DEBUG", "unknown settings.*observability"),
         (
             "observabilty: {log_level: DEBUG}",
-            "missing sections in .*/conf/base: observability",
+            f"missing sections in .*{native('agents/conf/base')}: observability",
         ),
-        ("", "missing sections in .*/conf/base: observability"),
+        ("", f"missing sections in .*{native('agents/conf/base')}: observability"),
         ("- a list", "must contain a YAML mapping"),
         ("a: b: c", "invalid YAML"),
     ],
@@ -127,11 +133,12 @@ def test_local_wins_over_base(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
     monkeypatch.setenv("LOG_LEVEL", "WARNING")
     assert Settings().log_level == "WARNING"
 
+    local = native("agents/conf/local")
     write_conf(tmp_path, "local/settings.yaml", "othr: {a: 2}\n")
-    with pytest.raises(SettingsError, match="unknown sections in .*agents/conf/local: othr"):
+    with pytest.raises(SettingsError, match=f"unknown sections in .*{local}: othr"):
         Settings()
     write_conf(tmp_path, "local/settings.yaml", "observability: {log_levle: DEBUG}\n")
-    with pytest.raises(SettingsError, match="unknown settings in .*agents/conf/local"):
+    with pytest.raises(SettingsError, match=f"unknown settings in .*{local}"):
         Settings()
 
 
@@ -160,7 +167,8 @@ def test_local_files_need_a_place_in_base(
     if allowed:
         Settings()
     else:
-        with pytest.raises(SettingsError, match=f"match nothing in .*agents/conf/base: {name}"):
+        message = f"match nothing in .*{native('agents/conf/base')}: {native(name)}"
+        with pytest.raises(SettingsError, match=message):
             Settings()
 
 
