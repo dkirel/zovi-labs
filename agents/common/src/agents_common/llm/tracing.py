@@ -61,7 +61,7 @@ class TracedProvider:
             try:
                 reply = self._provider.send(request)
             except Exception as error:
-                generation.update(level="ERROR", status_message=f"{type(error).__name__}: {error}")
+                generation.update(level="ERROR", status_message=_describe(error))
                 raise
             usage = reply.usage
             generation.update(
@@ -82,7 +82,7 @@ class TracedProvider:
 
 
 class TraceSummary:
-    """Shows a trace's first request and latest reply on its root observation.
+    """Shows a trace's first request and latest reply, or error, on its root observation.
 
     Langfuse takes a trace's input and output from there. Without them its list of traces is blank.
     """
@@ -103,6 +103,10 @@ class TraceSummary:
     def add_reply(self, reply: ProviderReply) -> None:
         self._root.update(output=_readable(reply.content))
 
+    def add_error(self, error: Exception) -> None:
+        """Replace an earlier reply, which would look like the result."""
+        self._root.update(output={"error": _describe(error)})
+
 
 class _SummarizedProvider:
     def __init__(self, provider: Provider, summary: TraceSummary) -> None:
@@ -111,9 +115,17 @@ class _SummarizedProvider:
 
     def send(self, request: ProviderRequest) -> ProviderReply:
         self._summary.add_request(request)
-        reply = self._provider.send(request)
+        try:
+            reply = self._provider.send(request)
+        except Exception as error:
+            self._summary.add_error(error)
+            raise
         self._summary.add_reply(reply)
         return reply
+
+
+def _describe(error: Exception) -> str:
+    return f"{type(error).__name__}: {error}"
 
 
 def _input(request: ProviderRequest) -> dict[str, Any]:
