@@ -87,7 +87,7 @@ Discovery, resolution and screening are application steps, not ML pipelines, so 
 
 No vector database, message queue, cache server or second agent framework in v1.
 
-Default model roles, set in `conf/base/mna_prospector/models/anthropic.yaml` (proposed defaults, not availability guarantees; validate them at implementation time):
+The default profile, `gemini`, uses one model for every role (`conf/base/mna_prospector/models/gemini.yaml`). Model roles of the `anthropic` profile, set in `conf/base/mna_prospector/models/anthropic.yaml` (proposed values, not availability guarantees; validate them at implementation time):
 
 | Role | Model |
 |---|---|
