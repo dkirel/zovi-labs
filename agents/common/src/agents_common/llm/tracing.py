@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
-from langfuse import Langfuse
+from langfuse import Langfuse, LangfuseSpan
 
 from agents_common.llm.config import ModelConfig
 from agents_common.llm.costs import usage_cost
@@ -61,7 +61,7 @@ class TracedProvider:
             try:
                 reply = self._provider.send(request)
             except Exception as error:
-                generation.update(level="ERROR", status_message=f"{type(error).__name__}: {error}")
+                generation.update(level="ERROR", status_message=_describe(error))
                 raise
             usage = reply.usage
             generation.update(
@@ -79,6 +79,53 @@ class TracedProvider:
                 cost_details={"total": usage_cost(self._models, request.model, usage)},
             )
             return reply
+
+
+class TraceSummary:
+    """Shows a trace's first request and latest reply, or error, on its root observation.
+
+    Langfuse takes a trace's input and output from there. Without them its list of traces is blank.
+    """
+
+    def __init__(self, root: LangfuseSpan) -> None:
+        self._root = root
+        self._started = False
+
+    def of(self, provider: Provider) -> Provider:
+        """Include the calls of `provider`. One trace can have several providers."""
+        return _SummarizedProvider(provider, self)
+
+    def add_request(self, request: ProviderRequest) -> None:
+        if not self._started:
+            self._started = True
+            self._root.update(input=_input(request)["messages"])
+
+    def add_reply(self, reply: ProviderReply) -> None:
+        self._root.update(output=_readable(reply.content))
+
+    def add_error(self, error: Exception) -> None:
+        """Replace an earlier reply, which would look like the result."""
+        self._root.update(output={"error": _describe(error)})
+
+
+class _SummarizedProvider:
+    def __init__(self, provider: Provider, summary: TraceSummary) -> None:
+        self._provider = provider
+        self._summary = summary
+
+    def send(self, request: ProviderRequest) -> ProviderReply:
+        self._summary.add_request(request)
+        try:
+            reply = self._provider.send(request)
+        except Exception as error:
+            self._summary.add_error(error)
+            raise
+        self._summary.add_reply(reply)
+        return reply
+
+
+def _describe(error: Exception) -> str:
+    return f"{type(error).__name__}: {error}"
 
 
 def _input(request: ProviderRequest) -> dict[str, Any]:

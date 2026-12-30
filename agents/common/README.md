@@ -9,7 +9,7 @@ It is apart from `shared/` because it brings in the model libraries, which pipel
 | Module | What it holds |
 |---|---|
 | `llm/gateway.py` | `ModelGateway`: model calls with validation, spending limits, a log, and reuse of stored answers |
-| `llm/tracing.py` | Langfuse: `open_langfuse` connects, and `TracedProvider` records every request of the provider it wraps |
+| `llm/tracing.py` | Langfuse: `open_langfuse` connects, `TracedProvider` records every request of the provider it wraps, and `TraceSummary` shows the first request and last reply or error on the trace itself |
 | `llm/providers/` | One client per model or search API, and the registry that lists them. Its docstring says how to add one |
 | `llm/config.py` | Model profiles, and `load_models` to read one with the chosen web search |
 | `llm/costs.py`, `llm/call_log.py`, `llm/errors.py` | Prices and limits, the stored calls, and what can go wrong |
