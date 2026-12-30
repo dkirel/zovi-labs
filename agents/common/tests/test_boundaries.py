@@ -73,7 +73,7 @@ def test_model_libraries_are_recognised(line: str, expected: bool, tmp_path: Pat
 def test_only_the_provider_clients_import_a_model_library() -> None:
     """Every other call would miss the spending limits and the call log."""
     folders = {
-        str(path.parent.relative_to(AGENTS))
+        path.parent.relative_to(AGENTS).as_posix()
         for folder in PACKAGES.values()
         for path, modules in imports(folder).items()
         for module in modules
