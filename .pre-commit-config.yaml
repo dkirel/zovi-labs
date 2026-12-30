@@ -3,7 +3,10 @@ repos:
     rev: v5.0.0
     hooks:
       - id: trailing-whitespace
+        # An exact copy of another repo.
+        exclude: ^\.claude/skills/langfuse/
       - id: end-of-file-fixer
+        exclude: ^\.claude/skills/langfuse/
       - id: check-yaml
       - id: check-added-large-files
         args: ["--maxkb=1000"]
