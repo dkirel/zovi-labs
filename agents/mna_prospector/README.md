@@ -105,12 +105,12 @@ This discovers, screens and investigates, then writes the report to `agents/mna_
 
 | Profile | Provider | Use it for |
 |---|---|---|
-| `gemini` (default) | Gemini, through LangChain | Real research with billing on, and tests on the free tier |
+| `gemini` (default) | Gemini, through LangChain | Real research and tests, also on the free tier |
 | `anthropic` | Anthropic SDK | Real research with stronger models, at a higher price |
 
 For Gemini, create a key in [Google AI Studio](https://aistudio.google.com/apikey) and set `GOOGLE_API_KEY` in `.env`. For web search, see [below](#web-search). To check that a model works, run `make test-live`: it sends real requests, including one web search unless search is off, but reads only made-up web pages.
 
-- **Data:** for real research, turn on billing for the key's Google Cloud project. Google may use free-tier content to improve its products, people may read it, and [its terms](https://ai.google.dev/gemini-api/terms) forbid sending personal information there, such as the names of owners on a business's website. The free tier is fine for `make test-live`. See [0012](../../docs/decisions/0012-prospector-gemini-for-research.md).
+- **Data:** Google may use free-tier content to improve its products, and people may read it. [Its terms](https://ai.google.dev/gemini-api/terms) also say not to send personal information there, such as the names of owners on a business's website. We accept this risk, because the research uses public information only ([0012](../../docs/decisions/0012-prospector-gemini-for-research.md)). To avoid it, turn on billing for the key's Google Cloud project. Do not research confidential targets on either tier.
 - **Quota:** the free tier limits requests per minute and per day. The profile paces requests, and a run that uses up the day's quota pauses. Run the same command again the next day.
 - **Cost:** reported costs use the paid rates, although the free tier charges nothing. `--max-cost` therefore still protects you if billing is on.
 - **Discovery:** `discover` uses map data only, because every page that a search finds costs a Gemini request. Set `search_in_discovery: true` in the profile to search there too.

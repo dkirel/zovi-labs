@@ -1,5 +1,5 @@
-# Gemini through LangChain. Real research needs a key with billing on, and the free tier is for live
-# tests only: docs/decisions/0012-prospector-gemini-for-research.md
+# Gemini through LangChain, for real research and for live tests. Works on the free tier, where Google
+# may use the content: docs/decisions/0012-prospector-gemini-for-research.md
 version: 1
 provider: gemini
 # Free-tier limits differ per project and change without notice: https://aistudio.google.com/rate-limit
