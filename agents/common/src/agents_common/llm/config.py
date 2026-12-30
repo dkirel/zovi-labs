@@ -49,7 +49,6 @@ class ModelConfig(ConfigFile):
 
     # A name from `agents_common.llm.providers.PROVIDERS`.
     provider: NonEmptyStr
-    pricing_review_days: int = Field(ge=1)
     roles: dict[str, str] = Field(min_length=1)
     efforts: dict[str, Effort] = Field(default_factory=dict)
     max_output_tokens: dict[str, int] = Field(default_factory=dict)

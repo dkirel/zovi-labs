@@ -49,8 +49,7 @@ def open_services(campaign: str, max_cost: float) -> Services:
     """Connect a campaign to the real database, model provider and web."""
     settings = ProspectorSettings()
     config = load_config(campaign, settings.config_dir)
-    review_days = min(config.models.pricing_review_days, settings.pricing_review_days)
-    check_pricing(config.models, review_days, utc_now().date())
+    check_pricing(config.models, settings.pricing_review_days, utc_now().date())
     sessions = open_sessions(settings.database_url, SCHEMA)
     gateway = make_gateway(
         make_provider(config.models, settings),

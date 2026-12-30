@@ -21,3 +21,4 @@ Design notes and decisions.
 - [0009: Langfuse traces the Prospector live tests only](decisions/0009-prospector-live-test-tracing.md)
 - [0010: What agents share is in agents/common](decisions/0010-agents-common-package.md)
 - [0011: One command per run, and costs counted before they are known](decisions/0011-agent-runs-and-call-costs.md)
+- [0012: Prospector uses Gemini for real research](decisions/0012-prospector-gemini-for-research.md)

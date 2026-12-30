@@ -18,8 +18,12 @@ class ProspectorSettings(AgentSettings):
     # Kept with the secrets because a proxy URL can contain a password.
     fetch_proxy: str | None = Field(default=None, validation_alias="PROSPECTOR_FETCH_PROXY")
 
+    # No usable default, so that a missing setting is an error instead of another model.
     model_profile: Annotated[str, ConfigKey("prospector.models.profile")] = Field(
-        default="anthropic", min_length=1, validation_alias="PROSPECTOR_MODEL_PROFILE"
+        default="",
+        min_length=1,
+        validate_default=True,
+        validation_alias="PROSPECTOR_MODEL_PROFILE",
     )
     pricing_review_days: Annotated[int, ConfigKey("prospector.models.pricing_review_days")] = Field(
         default=90, ge=1, validation_alias="PROSPECTOR_PRICING_REVIEW_DAYS"

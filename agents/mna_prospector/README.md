@@ -38,7 +38,7 @@ Pages that need JavaScript to show their text are not rendered, so some modern s
 Run everything from inside the repository. `make` needs its root.
 
 1. `make setup`
-2. `cp .env.example .env`, then set `DATABASE_URL` and the key of your model provider: `ANTHROPIC_API_KEY`, or see [Switch models](#switch-models). Web search needs `TAVILY_API_KEY`, or another choice under [Web search](#web-search). For the local database below, use `postgresql://user:password@localhost:5432/zovi`.
+2. `cp .env.example .env`, then set `DATABASE_URL` and the key of your model provider: `GOOGLE_API_KEY` for Gemini, or see [Switch models](#switch-models). Web search needs `TAVILY_API_KEY`, or another choice under [Web search](#web-search). For the local database below, use `postgresql://user:password@localhost:5432/zovi`.
 3. `docker compose -f deploy/docker-compose.yml up -d postgres`
 4. `make migrate`
 5. `uv run prospector sync` fetches the reference data described below. It is free and takes a few minutes the first time.
@@ -97,24 +97,24 @@ This discovers, screens and investigates, then writes the report to `agents/mna_
 - A call that was cut off may have been billed, so it is not repeated by itself. `prospector calls` lists it, and `prospector calls --retry <id>` followed by `prospector run --retry-failed` sends it again.
 - `screen`, `run` and `run-one` can overlap on one database. Each skips the businesses that another command has or has dealt with. Do not run two of `sync`, `discover` or `prospect` at once.
 - A call that was cut off counts as the most it may have cost, so reported costs can be higher than the bill.
-- Paid commands stop if the prices in the model profile are older than 90 days.
+- Paid commands stop if the prices in the model profile are older than `prospector.models.pricing_review_days`, 90 days by default.
 
 ## Switch models
 
-`prospector.models.profile` in `settings.yaml` names a file in `conf/base/mna_prospector/models/`. That file sets the provider, the model for each role, prices and limits.
+`prospector.models.profile` in `conf/base/mna_prospector/settings.yaml` is the only place that picks the model. It names a file in `conf/base/mna_prospector/models/`. That file sets the provider, the model for each role, prices and limits.
 
 | Profile | Provider | Use it for |
 |---|---|---|
-| `anthropic` (default) | Anthropic SDK | Real research |
-| `gemini` | Gemini, through LangChain | Demos, and cheap checks that the workflow runs |
+| `gemini` (default) | Gemini, through LangChain | Real research and tests, also on the free tier |
+| `anthropic` | Anthropic SDK | Real research with stronger models, at a higher price |
 
-To test on Gemini's free tier, create a key in [Google AI Studio](https://aistudio.google.com/apikey), then set `GOOGLE_API_KEY` in `.env` and `prospector.models.profile: gemini` in `conf/local/mna_prospector/settings.yaml`. For web search, see [below](#web-search). Run `make test-live`: it sends real requests, including one web search unless search is off, but reads only made-up web pages.
+For Gemini, create a key in [Google AI Studio](https://aistudio.google.com/apikey) and set `GOOGLE_API_KEY` in `.env`. For web search, see [below](#web-search). To check that a model works, run `make test-live`: it sends real requests, including one web search unless search is off, but reads only made-up web pages.
 
-- **Data:** Google may use free-tier content to improve its products, and people may read it. Do not research confidential targets with it.
+- **Data:** Google may use free-tier content to improve its products, and people may read it. We accept this ([0012](../../docs/decisions/0012-prospector-gemini-for-research.md)). Do not research confidential targets with it.
 - **Quota:** the free tier limits requests per minute and per day. The profile paces requests, and a run that uses up the day's quota pauses. Run the same command again the next day.
 - **Cost:** reported costs use the paid rates, although the free tier charges nothing. `--max-cost` therefore still protects you if billing is on.
 - **Discovery:** `discover` uses map data only, because every page that a search finds costs a Gemini request. Set `search_in_discovery: true` in the profile to search there too.
-- **Mixed results:** screening verdicts and claims are stored per campaign, not per model. Use a separate `DATABASE_URL` and `prospector.checkpoints.sqlite_path` for test runs, so that they do not end up in real briefs.
+- **Mixed results:** screening verdicts and claims are stored per campaign, not per model. One database holds the results of every model. A business that one model has dealt with is not investigated again by another, so use a new campaign to compare models.
 
 To add another provider, follow the steps in `agents/common/src/agents_common/llm/providers/__init__.py`.
 
@@ -194,4 +194,4 @@ This sends real, paid requests to the model profile you chose. To see every call
      langfuse_base_url: https://cloud.langfuse.com
    ```
 
-Each test prints a link to its trace. Traces are in the `live-tests` environment, and one `make test-live` is one session. Without keys the tests run untraced and say so. With keys that do not work they fail before any paid call. Other commands are never traced.
+Each test prints a link to its trace. Traces are in the `live-tests` environment, and one `make test-live` is one session. Without keys the tests run untraced and say so. With keys that do not work they fail before any paid call. Other commands do not trace by themselves, but [real research may be traced](../../docs/decisions/0012-prospector-gemini-for-research.md).

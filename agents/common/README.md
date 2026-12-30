@@ -50,7 +50,7 @@ It is apart from `shared/` because it brings in the model libraries, which pipel
    settings = MyAgentSettings()
    folder = ConfigFolder(CONF_DIR / "base/my_agent", CONF_DIR / "local/my_agent")
    models = load_models(folder, ModelConfig, settings.model_profile, settings.web_search)
-   check_pricing(models, models.pricing_review_days, utc_now().date())
+   check_pricing(models, settings.pricing_review_days, utc_now().date())
 
    gateway = ModelGateway(
        make_provider(models, settings),

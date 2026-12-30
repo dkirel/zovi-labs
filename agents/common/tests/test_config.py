@@ -43,7 +43,7 @@ def test_unusable_files_are_named(text: str | None, message: str, tmp_path: Path
 def test_the_settings_pick_the_web_search(tmp_path: Path) -> None:
     write(
         tmp_path / "models/mine.yaml",
-        "{version: 1, provider: p, pricing_review_days: 1, roles: {a: m}, prices: {}}",
+        "{version: 1, provider: p, roles: {a: m}, prices: {}}",
     )
     write(tmp_path / "search/tavily.yaml", "{version: 1, search_tool: {provider: tavily, source_url: x}}")  # noqa: E501 # fmt: skip
     folder = ConfigFolder(tmp_path)

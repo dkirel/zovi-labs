@@ -1,27 +1,28 @@
-# Gemini through LangChain, for cheap live tests on the free tier. Not for real briefs.
+# Gemini through LangChain, for real research and for live tests. Works on the free tier.
 version: 1
 provider: gemini
-pricing_review_days: 90
 # Free-tier limits differ per project and change without notice: https://aistudio.google.com/rate-limit
 requests_per_minute: 10
 # No `search_tool`: the free tier has no Google Search grounding for this model.
 # Each page that a search finds in `discover` would use up some of the daily quota.
 search_in_discovery: false
+# `&model` names the model once, and `*model` repeats it. To give a role another model, write its
+# name there and add its price below.
 roles:
-  extract: gemini-3.5-flash-lite
-  screen: gemini-3.5-flash-lite
-  match: gemini-3.5-flash-lite
-  investigate: gemini-3.5-flash-lite
-  verify: gemini-3.5-flash-lite
-  grade: gemini-3.5-flash-lite
-  challenge: gemini-3.5-flash-lite
-  brief: gemini-3.5-flash-lite
+  extract: &model gemini-3.5-flash-lite
+  screen: *model
+  match: *model
+  investigate: *model
+  verify: *model
+  grade: *model
+  challenge: *model
+  brief: *model
 efforts: {extract: low, screen: low, match: low, investigate: medium, verify: low, grade: high, challenge: high, brief: medium}
 max_output_tokens: {extract: 6000, screen: 3000, match: 2000, investigate: 6000, verify: 4000, grade: 12000, challenge: 12000, brief: 10000}
 # The paid-tier rates, although the free tier charges nothing. Cost limits then still hold if
 # billing is switched on for the key's project. Uncached input is the most a cache write can cost.
 prices:
-  gemini-3.5-flash-lite:
+  *model :
     as_of: 2026-12-26
     source_url: https://ai.google.dev/gemini-api/docs/pricing
     input_usd_per_million: 0.30
