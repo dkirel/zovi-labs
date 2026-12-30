@@ -49,7 +49,7 @@ uv run kedro run                                    # every family
 
 ```bash
 make test                                # everything, from the repo root
-uv run pytest pipelines                  # this project
+uv run pytest pipelines -n 2             # this project, on two workers
 uv run pytest pipelines/tests/forecasting  # one family
 ```
 

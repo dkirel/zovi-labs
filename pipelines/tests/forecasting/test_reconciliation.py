@@ -21,6 +21,9 @@ from ml_pipelines.forecasting.reconciliation import (
 from ml_pipelines.forecasting.schemas import contract_schema
 from ml_pipelines.forecasting.selection import champion_frames, rank_available, selected_method
 
+# `evaluated` is slow, and each worker that runs one of these tests would compute it again.
+pytestmark = pytest.mark.xdist_group("reconciliation")
+
 ALL_METHODS = list(METHOD_FACTORIES)
 
 

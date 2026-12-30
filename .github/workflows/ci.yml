@@ -32,6 +32,7 @@ jobs:
             root: &root
               - 'pyproject.toml'
               - 'uv.lock'
+              - 'conftest.py'
               - '.github/workflows/ci.yml'
             shared:
               - *root
@@ -54,6 +55,7 @@ jobs:
               - &every-agent
                 - 'pyproject.toml'
                 - 'uv.lock'
+                - 'conftest.py'
                 - '.github/workflows/ci.yml'
                 - 'shared/**'
                 - 'agents/common/**'
@@ -114,6 +116,16 @@ jobs:
   test-pipelines:
     needs: changes
     if: needs.changes.outputs.pipelines == 'true'
+    # The end-to-end tests take about as long as all the others, so they get their own runner.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: end-to-end
+            tests: pipelines/tests/forecasting/test_end_to_end.py
+          - part: other
+            tests: pipelines --ignore=pipelines/tests/forecasting/test_end_to_end.py
+    name: test-pipelines (${{ matrix.part }})
     runs-on: ubuntu-latest
     env:
       KEDRO_DISABLE_TELEMETRY: "1"
@@ -124,7 +136,8 @@ jobs:
           enable-cache: true
       - run: uv python install 3.11
       - run: uv sync --all-packages
-      - run: uv run pytest pipelines
+      # One worker per CPU. The jobs whose tests take only seconds do not need it.
+      - run: uv run pytest ${{ matrix.tests }} -n auto --durations=5
 
   test-agents-common:
     needs: changes
@@ -172,7 +185,7 @@ jobs:
           enable-cache: true
       - run: uv python install 3.11
       - run: uv sync --all-packages
-      - run: uv run pytest agents/${{ matrix.agent }}
+      - run: uv run pytest agents/${{ matrix.agent }} -n auto
 
   # Single stable check for branch protection: passes when every job that ran passed
   # (skipped path-filtered jobs count as passing). `test-agent` fails if it fails for any agent.
