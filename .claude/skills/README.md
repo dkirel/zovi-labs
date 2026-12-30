@@ -11,4 +11,10 @@ differently, say so under "Langfuse skill" in the root `CLAUDE.md`.
 
 To update it, replace the folder with the one from a newer commit, copy `LICENSE` again, and change the
 version above. Read the diff before merging, `allowed-tools` in `SKILL.md` above all: those commands run
-without asking.
+without asking while the skill is active. Two of them allow more than they seem to:
+
+- `Bash(curl *langfuse.com/*)` matches any `curl` command that has `langfuse.com/` somewhere in it, so also
+  uploads to other hosts and writes to our Langfuse project. The `ask` rule in `.claude/settings.json` wins
+  over it. Keep that rule, and change it if the skill's rule changes.
+- The `npx @langfuse/cli` rules name no version, so they can run any new release. The command in `CLAUDE.md`
+  has a fixed version, which those rules do not match, so it asks first. Update the version there on purpose.
