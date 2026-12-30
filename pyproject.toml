@@ -17,6 +17,7 @@ dev = [
     "pre-commit>=4.0",
     "pyright>=1.1.390",
     "pytest>=8.3",
+    "pytest-xdist>=3.6",
     "ruff>=0.8",
 ]
 
@@ -59,7 +60,8 @@ exclude = ["**/.venv", "**/__pycache__", "**/data", "**/mlruns"]
 # ---------------------------------------------------------------- pytest
 [tool.pytest.ini_options]
 testpaths = ["shared", "pipelines", "agents", "apps"]
-addopts = "--import-mode=importlib -m 'not live'"
+# Tests run in parallel with `-n <workers>`. `loadgroup` keeps the tests of one `xdist_group` together.
+addopts = "--import-mode=importlib -m 'not live' --dist loadgroup"
 markers = [
     "postgres: requires a PostgreSQL test database",
     "live: sends real model requests; run on demand with `make test-live`",

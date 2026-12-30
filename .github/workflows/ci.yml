@@ -32,6 +32,7 @@ jobs:
             root: &root
               - 'pyproject.toml'
               - 'uv.lock'
+              - 'conftest.py'
               - '.github/workflows/ci.yml'
             shared:
               - *root
@@ -54,6 +55,7 @@ jobs:
               - &every-agent
                 - 'pyproject.toml'
                 - 'uv.lock'
+                - 'conftest.py'
                 - '.github/workflows/ci.yml'
                 - 'shared/**'
                 - 'agents/common/**'
@@ -124,7 +126,8 @@ jobs:
           enable-cache: true
       - run: uv python install 3.11
       - run: uv sync --all-packages
-      - run: uv run pytest pipelines
+      # One worker per CPU. The jobs whose tests take only seconds do not need it.
+      - run: uv run pytest pipelines -n auto
 
   test-agents-common:
     needs: changes
@@ -172,7 +175,7 @@ jobs:
           enable-cache: true
       - run: uv python install 3.11
       - run: uv sync --all-packages
-      - run: uv run pytest agents/${{ matrix.agent }}
+      - run: uv run pytest agents/${{ matrix.agent }} -n auto
 
   # Single stable check for branch protection: passes when every job that ran passed
   # (skipped path-filtered jobs count as passing). `test-agent` fails if it fails for any agent.

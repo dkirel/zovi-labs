@@ -35,6 +35,10 @@ Secrets go in `.env`. Other settings are in Kedro-style `conf/` folders:
 [`agents/conf/`](agents/README.md#configuration) and `pipelines/conf/`. In both, `base/` is committed
 and your own values go in the git-ignored `local/`.
 
+`make test` runs the tests on two workers. Use `make test PYTEST_WORKERS=4` if you have the memory (about
+700 MB each), or `PYTEST_WORKERS=0` to run them one at a time. Tests that share something outside the
+process need the same `xdist_group` marker; `postgres` tests get it from `conftest.py`.
+
 Other commands: `make lint` (ruff + pyright) and `make fmt` (format and auto-fix).
 
 Pipelines: `make forecast-daily`, `make forecast-m5`, `make forecast-monthly` and

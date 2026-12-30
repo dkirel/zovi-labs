@@ -2,6 +2,8 @@
 
 PIPELINES := pipelines
 AGENT ?= mna_prospector
+# Each worker can take about 700 MB. PYTEST_WORKERS=0 runs the tests one at a time.
+PYTEST_WORKERS ?= 2
 USE_FEATURES ?= true
 FREQUENCY ?= daily
 HIERARCHY ?= true
@@ -28,8 +30,8 @@ fmt: ## Format and auto-fix lint issues
 	uv run ruff format .
 	uv run ruff check --fix .
 
-test: ## Run all offline tests
-	uv run pytest
+test: ## Run all offline tests in parallel (PYTEST_WORKERS=2)
+	uv run pytest -n $(PYTEST_WORKERS)
 
 test-live: ## Send real requests to the models chosen in settings.yaml (AGENT=mna_prospector)
 	uv run pytest agents/$(AGENT) -m live -v
