@@ -16,7 +16,7 @@ from langfuse import Langfuse, propagate_attributes
 
 from agents_common.llm.config import ModelConfig
 from agents_common.llm.provider import Provider
-from agents_common.llm.tracing import TracedProvider, open_langfuse
+from agents_common.llm.tracing import TracedProvider, TraceSummary, open_langfuse
 from agents_common.settings import AgentSettings
 
 Trace = Callable[[Provider, ModelConfig], Provider]
@@ -55,7 +55,8 @@ def traced(
         propagate_attributes(session_id=session_id, trace_name=name),
         langfuse.start_as_current_observation(name=name) as test,
     ):
-        yield lambda provider, models: TracedProvider(provider, models, langfuse)
+        summary = TraceSummary(test)
+        yield lambda provider, models: summary.of(TracedProvider(provider, models, langfuse))
         # Pytest does not raise a test's failure here, but it has counted it by now.
         if request.session.testsfailed > failures:
             test.update(level="ERROR", status_message="the test failed")

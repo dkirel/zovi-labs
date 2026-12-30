@@ -187,7 +187,7 @@ This sends real, paid requests to the model profile you chose. To see every call
 
 1. Sign up in the US region, at [us.cloud.langfuse.com](https://us.cloud.langfuse.com). The free plan is enough. Create a project, and an API key in its settings.
 2. Set `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` in `.env`.
-3. Only for a project in another region or on your own server, set its address in `agents/conf/local/settings.yaml`, for example:
+3. Only for a project in another region or on your own server (Langfuse 4.59 or later, which our SDK needs), set its address in `agents/conf/local/settings.yaml`, for example:
 
    ```yaml
    observability:
