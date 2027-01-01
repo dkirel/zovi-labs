@@ -35,7 +35,6 @@ def make_models() -> ModelConfig:
     return ModelConfig(
         version=1,
         provider="anthropic",
-        pricing_review_days=30,
         roles={"grade": "some-model", "search": "some-model"},
         prices={"some-model": price},
     )

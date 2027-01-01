@@ -65,3 +65,8 @@ def test_values_come_from_conf_unless_the_environment_sets_them(
 
     monkeypatch.setenv("PROSPECTOR_PRICING_REVIEW_DAYS", "7")
     assert ProspectorSettings().pricing_review_days == 7
+
+    # Without a chosen model, stop instead of using another one.
+    monkeypatch.delenv("PROSPECTOR_MODEL_PROFILE")
+    with pytest.raises(ValueError, match="model_profile"):
+        ProspectorSettings()

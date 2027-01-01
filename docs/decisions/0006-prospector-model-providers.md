@@ -19,5 +19,5 @@ Prospector called the Anthropic SDK directly. We want to switch between model AP
 - Adding a provider takes a package, a key, a registry entry and a profile. The gateway and the workflow do not change.
 - (Web search has since become independent of the model, see [0007](0007-prospector-search-providers.md).) The Gemini profile has no web search, because Google Search grounding is not part of the free tier. LangChain providers can gain search later by filling in `ProviderRequest.search`.
 - Prompts are tuned for none of the other models. A profile that passes `make test-live` works, but says nothing about the quality of its briefs.
-- Results are not separated by model in the database, so test runs need a database of their own.
+- Results are not separated by model in the database. (All models now share one, see [0012](0012-prospector-gemini-for-research.md).)
 - Calls stored before this change get new keys, also with the `anthropic` profile. Finished calls would be paid for again, and calls waiting for an operator would be sent again without approval. No live run had been recorded by then, so there is no migration. A database that does hold calls needs its open runs finished before upgrading. From now on, unused request fields are left out of the key, so a new optional field does not change it.

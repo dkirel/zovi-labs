@@ -2,9 +2,9 @@
 # Put your own values in agents/conf/local/mna_prospector/settings.yaml (git-ignored).
 prospector:
   models:
-    # A file in models/, next to this one: anthropic or gemini.
-    profile: anthropic
-    # Paid commands stop when prices are older than this. A profile can set a shorter limit.
+    # The only place that picks the model: a file in models/, next to this one (gemini or anthropic).
+    profile: gemini
+    # Paid commands stop when the prices in the profile are older than this.
     pricing_review_days: 90
 
   web_search:

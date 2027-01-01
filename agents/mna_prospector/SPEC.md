@@ -71,7 +71,7 @@ Targets are starting assumptions. Report actual counts, not only percentages, be
 | Quality checks | The root `ruff`, `pyright` and `pytest` config. No separate linter, type checker or lockfile |
 | Orchestration | LangGraph. SQLite checkpointer locally, Postgres when deployed, chosen by a setting |
 | Settings and logging | `workflows_shared` (`Settings`, `get_logger`). Subclass `Settings` for Prospector-only values |
-| Models | Anthropic Python SDK by default, other providers through LangChain chat models. Chosen by a setting, and called only through `agents_common.llm` |
+| Models | Gemini by default. Claude goes through the Anthropic Python SDK, and other providers through LangChain chat models. Chosen by a setting, and called only through `agents_common.llm` |
 | Database | Postgres 16 in its own `prospector` schema, SQLAlchemy 2 with `psycopg` 3, Alembic |
 | Geodata | DuckDB reading Overture Maps Places GeoParquet, pinned to a recorded release and queried with the current `taxonomy` fields |
 | Fetching | `httpx` and `trafilatura`, with Playwright as fallback |
@@ -79,7 +79,7 @@ Targets are starting assumptions. Report actual counts, not only percentages, be
 | Review UI | A separate app, `apps/prospector-review/`: FastAPI, Jinja2, HTMX (no JavaScript build step) |
 | CLI | Typer, command name `prospector` |
 | Local environment | The Postgres service in `deploy/docker-compose.yml` |
-| Tracing | Langfuse, for the live tests only. The pages they read are made up, and the one real web search has a fixed, harmless query. Off by default for real research because traces include fetched page text. The `model_calls` table is the cost record |
+| Tracing | Langfuse, for the live tests. The pages they read are made up, and the one real web search has a fixed, harmless query. Real research may be traced too, page text included (decision 0012), but the commands do not do it by themselves. The `model_calls` table is the cost record |
 
 Application data uses Postgres even locally. Only the LangGraph checkpointer switches between SQLite and Postgres. Accept the plain `postgresql://` form of `DATABASE_URL` and select the `psycopg` 3 driver in code.
 
@@ -87,7 +87,7 @@ Discovery, resolution and screening are application steps, not ML pipelines, so 
 
 No vector database, message queue, cache server or second agent framework in v1.
 
-Default model roles, set in `conf/base/mna_prospector/models/anthropic.yaml` (proposed defaults, not availability guarantees; validate them at implementation time):
+The default profile, `gemini`, uses one model for every role (`conf/base/mna_prospector/models/gemini.yaml`). Model roles of the `anthropic` profile, set in `conf/base/mna_prospector/models/anthropic.yaml` (proposed values, not availability guarantees; validate them at implementation time):
 
 | Role | Model |
 |---|---|

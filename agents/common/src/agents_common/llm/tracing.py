@@ -1,7 +1,7 @@
 """Langfuse tracing of what is sent to a provider and what comes back.
 
 Traces hold whole prompts. An agent decides what may be traced by choosing which providers
-to wrap in `TracedProvider`. So far only live tests do, see `agents_common.testing`.
+to wrap in `TracedProvider`. For live tests, see `agents_common.testing`.
 """
 
 from __future__ import annotations

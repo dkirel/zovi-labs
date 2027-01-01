@@ -1,6 +1,5 @@
 version: 1
 provider: anthropic
-pricing_review_days: 90
 # Used when prospector.web_search.provider is native.
 search_tool:
   version: web_search_20260318

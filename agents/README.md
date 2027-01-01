@@ -40,7 +40,7 @@ All agents share one `conf/` folder, laid out like Kedro's:
   ```yaml
   prospector:
     models:
-      profile: gemini
+      profile: anthropic
   ```
 
 - A file in `local/` has to match one in `base/`, so a mistyped name is an error. New files are only

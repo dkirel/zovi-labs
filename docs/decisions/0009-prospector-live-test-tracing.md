@@ -1,5 +1,7 @@
 # 0009: Langfuse traces the Prospector live tests only
 
+Partly replaced by [0012](0012-prospector-gemini-for-research.md): real research may be traced too.
+
 ## Context
 
 `make test-live` sends real requests, but their prompts and answers were gone once the temporary test database was. The spec names Langfuse for tracing, off by default because traces include fetched page text.
