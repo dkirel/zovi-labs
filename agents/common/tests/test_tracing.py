@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 import pytest
@@ -14,7 +15,13 @@ from agents_common.llm.config import ModelConfig
 from agents_common.llm.costs import usage_cost
 from agents_common.llm.errors import ProviderRejectedError
 from agents_common.llm.provider import ORIGINAL_MESSAGE, ProviderReply, ProviderRequest, Usage
-from agents_common.llm.tracing import TracedProvider, TraceSummary, open_langfuse
+from agents_common.llm.tracing import (
+    TracedProvider,
+    TraceSession,
+    TraceSummary,
+    open_langfuse,
+    open_trace_session,
+)
 from agents_common.settings import AgentSettings
 
 USAGE = Usage(input_tokens=100, output_tokens=20, cache_read_tokens=5)
@@ -151,3 +158,93 @@ def test_langfuse_needs_both_keys_or_neither(
     monkeypatch.setenv("LANGFUSE_SECRET_KEY", secret)
     with pytest.raises(RuntimeError, match="set both"):
         open_langfuse(AgentSettings(), "test")
+
+
+def test_a_session_groups_calls_from_worker_threads(
+    sent_traces: InMemorySpanExporter, models: ModelConfig
+) -> None:
+    told: list[str] = []
+
+    def research(session: TraceSession, name: str) -> None:
+        provider = session.wrap(OneAnswer(REPLY), models)
+        with session.trace(name, {"business": name}) as store_result:
+            provider.send(grade(models))
+            provider.send(grade(models))
+            store_result({"status": "done"})
+
+    with (
+        open_trace_session(AgentSettings(), "test", enabled=True, tell=told.append) as session,
+        ThreadPoolExecutor(max_workers=2) as pool,
+    ):
+        jobs = [pool.submit(research, session, name) for name in ("Café", "B" * 300)]
+        jobs.append(pool.submit(session.wrap(OneAnswer(REPLY), models).send, grade(models)))
+        for job in jobs:
+            job.result()
+
+    spans = sent_traces.get_finished_spans()
+    session_id = told[0].removeprefix("Langfuse session: ")
+    assert session_id.startswith("test-")
+    assert {(span.attributes or {}).get("session.id") for span in spans} == {session_id}
+    assert {(span.attributes or {}).get("langfuse.environment") for span in spans} == {"test"}
+    traces: dict[int, list[str]] = {}
+    for span in spans:
+        assert span.context
+        traces.setdefault(span.context.trace_id, []).append(span.name)
+    # The call outside a trace has its own.
+    assert sorted(sorted(names) for names in traces.values()) == [
+        sorted(["B" * 200, "grade", "grade"]),
+        sorted(["Café", "grade", "grade"]),
+        ["grade"],
+    ]
+    root = {span.name: span.attributes or {} for span in spans}["Café"]
+    assert root["langfuse.trace.name"] == "Café"
+    assert json.loads(str(root["langfuse.observation.input"])) == {"business": "Café"}
+    assert json.loads(str(root["langfuse.observation.output"])) == {"status": "done"}
+
+
+def test_a_session_is_sent_when_the_command_fails(
+    sent_traces: InMemorySpanExporter, models: ModelConfig
+) -> None:
+    with (
+        pytest.raises(ProviderRejectedError),
+        open_trace_session(AgentSettings(), "test", enabled=True, tell=print) as session,
+        session.trace("A business"),
+    ):
+        session.wrap(OneAnswer(BUSY), models).send(grade(models))
+    spans = {span.name: span.attributes or {} for span in sent_traces.get_finished_spans()}
+    assert spans.keys() == {"A business", "grade"}
+    assert spans["A business"]["langfuse.observation.level"] == "ERROR"
+
+
+@pytest.mark.parametrize(
+    ("enabled", "told"), [(False, []), (True, ["Not traced: no Langfuse keys in .env"])]
+)
+def test_a_session_that_is_off_or_has_no_keys_changes_nothing(
+    enabled: bool, told: list[str], models: ModelConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def connect(**options: Any) -> Langfuse:
+        raise AssertionError("connected to Langfuse")
+
+    monkeypatch.setattr("agents_common.llm.tracing.Langfuse", connect)
+    if not enabled:
+        monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk")
+        monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk")
+    lines: list[str] = []
+    provider = OneAnswer(REPLY)
+    with open_trace_session(AgentSettings(), "test", enabled=enabled, tell=lines.append) as session:
+        assert session.wrap(provider, models) is provider
+        with session.trace("A business") as store_result:
+            store_result("done")
+    assert lines == told
+
+
+def test_keys_that_do_not_work_are_reported_once(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The real sign-in, at an address on this machine where nothing listens."""
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-wrong")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk-wrong")
+    monkeypatch.setenv("LANGFUSE_BASE_URL", "http://127.0.0.1:1")
+    with pytest.raises(RuntimeError, match="could not sign in to Langfuse at http://127.0.0.1:1"):
+        open_langfuse(AgentSettings(), "test")
+    assert not [record for record in caplog.records if record.name.startswith("langfuse")]

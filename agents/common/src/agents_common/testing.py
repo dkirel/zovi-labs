@@ -2,17 +2,23 @@
 
 To trace live tests in Langfuse, import `langfuse`, `session_id` and `traced` in `conftest.py`, mark
 the test module with `pytest.mark.usefixtures("traced")`, and pass every provider through `traced`.
+
+To test offline what a command traces, import `sent_traces`.
 """
 
 from __future__ import annotations
 
 import os
+import uuid
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
+from typing import Any
 
 import pytest
 from _pytest.capture import CaptureManager
 from langfuse import Langfuse, propagate_attributes
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from agents_common.llm.config import ModelConfig
 from agents_common.llm.provider import Provider
@@ -61,6 +67,26 @@ def traced(
         if request.session.testsfailed > failures:
             test.update(level="ERROR", status_message="the test failed")
         _tell(request, f"Trace: {langfuse.get_trace_url()}")
+
+
+@pytest.fixture
+def sent_traces(monkeypatch: pytest.MonkeyPatch) -> InMemorySpanExporter:
+    """Act as if `.env` had working Langfuse keys, and keep in memory what would be sent.
+
+    As with the real server, spans only arrive once they are flushed.
+    """
+    exporter = InMemorySpanExporter()
+
+    def connect(**options: Any) -> Langfuse:
+        client = Langfuse(**options, span_exporter=exporter, tracer_provider=TracerProvider())
+        monkeypatch.setattr(client, "auth_check", lambda: True)
+        return client
+
+    monkeypatch.setattr("agents_common.llm.tracing.Langfuse", connect)
+    # The SDK keeps one client for each public key, so every test needs its own.
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", f"pk-{uuid.uuid4()}")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk")
+    return exporter
 
 
 def _tell(request: pytest.FixtureRequest, line: str) -> None:

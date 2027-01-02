@@ -153,7 +153,12 @@ def execute_run(
     `RunTakenError`, and changes nothing more, if another command has or may have the run.
     """
     with _claim(services, run_id, retry_failed) as lock:
-        return _execute(services, graph, run_id, lock)
+        with services.sessions() as session:
+            brand = session.get_one(Run, run_id).candidate.brand.name
+        with services.tracing.trace(brand, {"business": brand}) as store_result:
+            result = _execute(services, graph, run_id, lock)
+            store_result({"status": result.status, "cost_usd": result.cost_usd})
+            return result
 
 
 @contextmanager

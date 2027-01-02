@@ -1,20 +1,28 @@
 """Langfuse tracing of what is sent to a provider and what comes back.
 
 Traces hold whole prompts. An agent decides what may be traced by choosing which providers
-to wrap in `TracedProvider`. For live tests, see `agents_common.testing`.
+to wrap in `TracedProvider`. For the commands of an agent, `open_trace_session` does that and groups
+the traces. For live tests, see `agents_common.testing`.
 """
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import replace
+from datetime import UTC, datetime
 from typing import Any
 
-from langfuse import Langfuse, LangfuseSpan
+from langfuse import Langfuse, LangfuseSpan, propagate_attributes
 
 from agents_common.llm.config import ModelConfig
 from agents_common.llm.costs import usage_cost
 from agents_common.llm.provider import ORIGINAL_MESSAGE, Provider, ProviderReply, ProviderRequest
 from workflows_shared.settings import Settings
+
+# Langfuse drops a longer trace name.
+MAX_TRACE_NAME = 200
 
 
 def open_langfuse(settings: Settings, environment: str) -> Langfuse | None:
@@ -30,13 +38,19 @@ def open_langfuse(settings: Settings, environment: str) -> Langfuse | None:
         raise RuntimeError("set both LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY, or neither")
     url = settings.langfuse_base_url
     client = Langfuse(public_key=public, secret_key=secret, base_url=url, environment=environment)
+    sdk_logger = logging.getLogger("langfuse")
+    was_disabled = sdk_logger.disabled
     try:
+        # The SDK also logs a failure, which would repeat the error below.
+        sdk_logger.disabled = True
         client.auth_check()
     except Exception as error:
         raise RuntimeError(
             f"could not sign in to Langfuse at {url} ({type(error).__name__}). Check the "
             "LANGFUSE_ keys in .env, and that observability.langfuse_base_url is their region"
         ) from error
+    finally:
+        sdk_logger.disabled = was_disabled
     return client
 
 
@@ -79,6 +93,79 @@ class TracedProvider:
                 cost_details={"total": usage_cost(self._models, request.model, usage)},
             )
             return reply
+
+
+class TraceSession:
+    """Groups what one command sends in one Langfuse session, also from worker threads.
+
+    Without `langfuse` it records nothing, so that an agent's code is the same either way.
+    """
+
+    def __init__(self, langfuse: Langfuse | None, session_id: str = "") -> None:
+        self._langfuse = langfuse
+        self._session_id = session_id
+
+    def wrap(self, provider: Provider, models: ModelConfig) -> Provider:
+        """Record the calls of `provider`. A call outside `trace` becomes a trace of its own."""
+        if self._langfuse is None:
+            return provider
+        return _SessionProvider(TracedProvider(provider, models, self._langfuse), self._session_id)
+
+    @contextmanager
+    def trace(self, name: str, details: Any = None) -> Iterator[Callable[[Any], object]]:
+        """Make one trace of the calls inside. Yields a function that stores the trace's result."""
+        if self._langfuse is None:
+            yield lambda result: None
+            return
+        name = name[:MAX_TRACE_NAME]
+        with (
+            propagate_attributes(session_id=self._session_id, trace_name=name),
+            self._langfuse.start_as_current_observation(name=name, input=details) as root,
+        ):
+            try:
+                yield lambda result: root.update(output=result)
+            except Exception as error:
+                root.update(level="ERROR", status_message=_describe(error))
+                raise
+
+
+NOT_TRACED = TraceSession(None)
+
+
+@contextmanager
+def open_trace_session(
+    settings: Settings, environment: str, *, enabled: bool, tell: Callable[[str], None]
+) -> Iterator[TraceSession]:
+    """Trace one command, and send what is left when it ends, also after an error.
+
+    `tell` shows the user the session's name, or that there are no keys. When not `enabled`,
+    nothing connects to Langfuse.
+    """
+    if not enabled:
+        yield NOT_TRACED
+        return
+    langfuse = open_langfuse(settings, environment)
+    if langfuse is None:
+        tell("Not traced: no Langfuse keys in .env")
+        yield NOT_TRACED
+        return
+    session_id = f"{environment}-{datetime.now(UTC):%Y%m%d-%H%M%S}"
+    tell(f"Langfuse session: {session_id}")
+    try:
+        yield TraceSession(langfuse, session_id)
+    finally:
+        langfuse.flush()
+
+
+class _SessionProvider:
+    def __init__(self, provider: Provider, session_id: str) -> None:
+        self._provider = provider
+        self._session_id = session_id
+
+    def send(self, request: ProviderRequest) -> ProviderReply:
+        # Set for each call, because a new thread does not inherit it.
+        with propagate_attributes(session_id=self._session_id):
+            return self._provider.send(request)
 
 
 class TraceSummary:
