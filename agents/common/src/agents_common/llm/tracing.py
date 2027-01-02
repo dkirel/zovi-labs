@@ -7,6 +7,7 @@ the traces. For live tests, see `agents_common.testing`.
 
 from __future__ import annotations
 
+import base64
 import logging
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -15,20 +16,26 @@ from datetime import UTC, datetime
 from typing import Any
 
 from langfuse import Langfuse, LangfuseSpan, propagate_attributes
+from opentelemetry.exporter.otlp.proto.http import Compression
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk.trace.export import SpanExporter
 
 from agents_common.llm.config import ModelConfig
 from agents_common.llm.costs import usage_cost
 from agents_common.llm.provider import ORIGINAL_MESSAGE, Provider, ProviderReply, ProviderRequest
+from agents_common.llm.redaction import RedactingExporter, secret_values
 from workflows_shared.settings import Settings
 
 # Langfuse drops a longer trace name.
 MAX_TRACE_NAME = 200
+SEND_TIMEOUT_SECONDS = 5
 
 
 def open_langfuse(settings: Settings, environment: str) -> Langfuse | None:
     """Connect to Langfuse, or return None if it has no keys.
 
     Keys that do not work are an error. The SDK would only log it, and the traces would be lost.
+    The secrets in `settings` are removed from everything that is sent.
     """
     public = settings.langfuse_public_key
     secret = settings.langfuse_secret_key.get_secret_value() if settings.langfuse_secret_key else ""
@@ -37,7 +44,15 @@ def open_langfuse(settings: Settings, environment: str) -> Langfuse | None:
     if not public or not secret:
         raise RuntimeError("set both LANGFUSE_PUBLIC_KEY and LANGFUSE_SECRET_KEY, or neither")
     url = settings.langfuse_base_url
-    client = Langfuse(public_key=public, secret_key=secret, base_url=url, environment=environment)
+    client = Langfuse(
+        public_key=public,
+        secret_key=secret,
+        base_url=url,
+        environment=environment,
+        span_exporter=RedactingExporter(
+            _langfuse_exporter(url, public, secret), secret_values(settings)
+        ),
+    )
     sdk_logger = logging.getLogger("langfuse")
     was_disabled = sdk_logger.disabled
     try:
@@ -52,6 +67,22 @@ def open_langfuse(settings: Settings, environment: str) -> Langfuse | None:
     finally:
         sdk_logger.disabled = was_disabled
     return client
+
+
+def _langfuse_exporter(url: str, public_key: str, secret_key: str) -> SpanExporter:
+    """What the SDK makes by itself. It has to be made here to put another exporter around it."""
+    login = base64.b64encode(f"{public_key}:{secret_key}".encode()).decode()
+    return OTLPSpanExporter(
+        endpoint=f"{url.rstrip('/')}/api/public/otel/v1/traces",
+        headers={
+            "Authorization": f"Basic {login}",
+            "x-langfuse-public-key": public_key,
+            # Shows traces right away instead of after some minutes.
+            "x-langfuse-ingestion-version": "4",
+        },
+        timeout=SEND_TIMEOUT_SECONDS,
+        compression=Compression.Gzip,
+    )
 
 
 class TracedProvider:

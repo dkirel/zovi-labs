@@ -199,6 +199,28 @@ def test_a_failure_after_the_outcome_is_still_an_error(
     assert attributes["langfuse.observation.status_message"] == "OSError: disk full"
 
 
+def test_a_stored_failure_never_sends_a_secret(
+    provider: FakeProvider, sent_traces: InMemorySpanExporter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GOOGLE_API_KEY", "fake-google")
+    monkeypatch.setenv("PROSPECTOR_FETCH_PROXY", "http://user:fake-proxy@proxy.invalid:8080")
+    command(SCREEN)
+    sent_traces.clear()
+
+    def leak(request: ProviderRequest) -> None:
+        if request.role == "verify":
+            raise ValueError("refused fake-google through http://user:fake-proxy@proxy.invalid")
+
+    provider.before_send = leak
+    command([*RUN, "--limit", "1"])
+    spans = sent_traces.get_finished_spans()
+    [root] = [span for span in spans if not span.parent]
+    reason = "ValueError: refused [secret] through http://user:[secret]@proxy.invalid"
+    assert (root.attributes or {})["langfuse.observation.status_message"] == reason
+    assert reason in str((root.attributes or {})["langfuse.observation.output"])
+    assert not [span.name for span in spans if "fake-" in span.to_json()]
+
+
 def test_without_keys_a_command_works_and_says_it_is_not_traced(provider: FakeProvider) -> None:
     assert "Not traced: no Langfuse keys in .env" in command(SCREEN)
     assert provider.requests

@@ -244,6 +244,31 @@ def test_a_session_that_is_off_or_has_no_keys_changes_nothing(
     assert lines == told
 
 
+def test_an_error_never_sends_a_secret(
+    sent_traces: InMemorySpanExporter, models: ModelConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fake-anthropic")
+    monkeypatch.setenv("GOOGLE_API_KEY", "fake-google")
+    monkeypatch.setenv("TAVILY_API_KEY", "fake-tavily")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "fake-langfuse")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:fake%40db@localhost/zovi")
+    message = "fake-anthropic fake-google fake-tavily fake-langfuse fake%40db fake@db"
+    with (
+        pytest.raises(ProviderRejectedError),
+        open_trace_session(AgentSettings(), "test", enabled=True, tell=print) as session,
+        session.trace(message, {"business": message}) as store_result,
+    ):
+        store_result({"stop_reason": message}, error=message)
+        session.wrap(OneAnswer(ProviderRejectedError(message)), models).send(grade(models, message))
+    spans = sent_traces.get_finished_spans()
+    assert len(spans) == 2
+    for span in spans:
+        assert span.events
+        assert span.status.description
+        assert "fake" not in span.to_json()
+        assert "[secret]" in span.to_json()
+
+
 def test_keys_that_do_not_work_are_reported_once(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

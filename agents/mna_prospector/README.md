@@ -116,7 +116,7 @@ Paid commands record every model call and search in [Langfuse](https://langfuse.
 
 Traces are in the `prospector` environment. Each command is one session and prints its name. Each investigated business is one trace with all its calls, its status and why it stopped. A failed one has the level `ERROR`. A call from discovery or screening is a trace of its own.
 
-- **Data:** traces hold whole prompts, including the text of fetched pages ([0013](../../docs/decisions/0013-prospector-traces-real-runs.md)).
+- **Data:** traces hold whole prompts, including the text of fetched pages ([0013](../../docs/decisions/0013-prospector-traces-real-runs.md)). API keys, and passwords in `DATABASE_URL` and `PROSPECTOR_FETCH_PROXY`, are replaced by `[secret]`.
 - **Turn it off:** set `prospector.tracing.enabled: false` in `agents/conf/local/mna_prospector/settings.yaml`. Then nothing connects to Langfuse.
 - **Keys:** without any, commands work and say that they are not traced. With only one, or keys that do not work, paid commands stop before the first paid call.
 - **Not traced:** commands that make no model calls, `run --dry-run` and `discover --free` included.

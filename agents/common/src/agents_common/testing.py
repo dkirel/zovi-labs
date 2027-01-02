@@ -78,14 +78,16 @@ def sent_traces(monkeypatch: pytest.MonkeyPatch) -> InMemorySpanExporter:
     exporter = InMemorySpanExporter()
 
     def connect(**options: Any) -> Langfuse:
-        client = Langfuse(**options, span_exporter=exporter, tracer_provider=TracerProvider())
+        client = Langfuse(**options, tracer_provider=TracerProvider())
         monkeypatch.setattr(client, "auth_check", lambda: True)
         return client
 
     monkeypatch.setattr("agents_common.llm.tracing.Langfuse", connect)
+    # Replaces only the last step, so that what is kept has been cleaned of secrets.
+    monkeypatch.setattr("agents_common.llm.tracing.OTLPSpanExporter", lambda **options: exporter)
     # The SDK keeps one client for each public key, so every test needs its own.
     monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", f"pk-{uuid.uuid4()}")
-    monkeypatch.setenv("LANGFUSE_SECRET_KEY", "sk")
+    monkeypatch.setenv("LANGFUSE_SECRET_KEY", f"sk-{uuid.uuid4()}")
     return exporter
 
 

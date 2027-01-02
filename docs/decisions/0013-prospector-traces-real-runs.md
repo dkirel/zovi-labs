@@ -10,10 +10,12 @@
 - It belongs to Prospector and not to all agents, because each agent has to decide whether its prompts may leave the machine.
 - One command is one session, and one investigated business is one trace, in the `prospector` environment. Calls from discovery and screening are traces of their own in that session.
 - Without keys, a command runs untraced and says so. With one key or keys that do not work, it stops before the first paid call. Commands without model calls do not connect, apart from `check`, which signs in to report the state.
+- Traces never hold secrets. The keys in `.env`, and the passwords in its URLs, are removed from each whole span before it is sent. The SDK's own masking does not reach a span's status and events, where errors are.
 - Live tests keep their own tracing and ignore the setting.
 
 ## Consequences
 
+- A password that is an ordinary word, as in `.env.example`, is also replaced where a page uses that word.
 - Whoever has Langfuse keys in `.env` sends whole prompts and the text of fetched pages to Langfuse, unless they turn the setting off.
 - If Langfuse cannot be reached when a paid command starts, the command stops. Turn the setting off to work without it. If it fails later, the command goes on and those traces are lost.
 - A business that is continued by a later command has one trace for each command.
