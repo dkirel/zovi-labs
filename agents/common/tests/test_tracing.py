@@ -251,7 +251,8 @@ def test_an_error_never_sends_a_secret(
     monkeypatch.setenv("GOOGLE_API_KEY", "fake-google")
     monkeypatch.setenv("TAVILY_API_KEY", "fake-tavily")
     monkeypatch.setenv("LANGFUSE_SECRET_KEY", "fake-langfuse")
-    monkeypatch.setenv("DATABASE_URL", "postgresql://user:fake%40db@localhost/zovi")
+    password = "fake%40db"
+    monkeypatch.setenv("DATABASE_URL", f"postgresql://user:{password}@localhost/zovi")
     message = "fake-anthropic fake-google fake-tavily fake-langfuse fake%40db fake@db"
     with (
         pytest.raises(ProviderRejectedError),

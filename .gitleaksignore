@@ -1,0 +1,7 @@
+# Findings that are not secrets, each in one commit only. New code must pass the scan without this.
+
+# Made-up passwords in the first version of the tests for removing secrets from traces.
+a0a65768f21a7e945a4c395f853909f3b01b6610:agents/common/tests/test_tracing.py:url-password:254
+a0a65768f21a7e945a4c395f853909f3b01b6610:agents/mna_prospector/tests/test_traced_commands.py:url-password:206
+a0a65768f21a7e945a4c395f853909f3b01b6610:agents/mna_prospector/tests/test_traced_commands.py:url-password:212
+a0a65768f21a7e945a4c395f853909f3b01b6610:agents/mna_prospector/tests/test_traced_commands.py:url-password:218

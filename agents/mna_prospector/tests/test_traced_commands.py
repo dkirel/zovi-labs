@@ -28,6 +28,7 @@ from typer.testing import CliRunner
 from agents_common.llm.errors import ProviderSetupError
 from agents_common.llm.gateway import CallContext
 from agents_common.llm.provider import ProviderRequest
+from agents_common.llm.redaction import REDACTED
 from agents_common.llm.tracing import open_trace_session
 from agents_common.web.fetch import Fetcher
 from prospector.cli import app
@@ -203,19 +204,21 @@ def test_a_stored_failure_never_sends_a_secret(
     provider: FakeProvider, sent_traces: InMemorySpanExporter, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("GOOGLE_API_KEY", "fake-google")
-    monkeypatch.setenv("PROSPECTOR_FETCH_PROXY", "http://user:fake-proxy@proxy.invalid:8080")
+    password = "fake-proxy"
+    proxy = f"http://user:{password}@proxy.invalid"
+    monkeypatch.setenv("PROSPECTOR_FETCH_PROXY", proxy)
     command(SCREEN)
     sent_traces.clear()
 
     def leak(request: ProviderRequest) -> None:
         if request.role == "verify":
-            raise ValueError("refused fake-google through http://user:fake-proxy@proxy.invalid")
+            raise ValueError(f"refused fake-google through {proxy}")
 
     provider.before_send = leak
     command([*RUN, "--limit", "1"])
     spans = sent_traces.get_finished_spans()
     [root] = [span for span in spans if not span.parent]
-    reason = "ValueError: refused [secret] through http://user:[secret]@proxy.invalid"
+    reason = f"ValueError: refused {REDACTED} through http://user:{REDACTED}@proxy.invalid"
     assert (root.attributes or {})["langfuse.observation.status_message"] == reason
     assert reason in str((root.attributes or {})["langfuse.observation.output"])
     assert not [span.name for span in spans if "fake-" in span.to_json()]
