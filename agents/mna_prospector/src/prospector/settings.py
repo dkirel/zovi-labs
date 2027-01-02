@@ -31,6 +31,10 @@ class ProspectorSettings(AgentSettings):
     web_search: Annotated[WebSearchChoice, ConfigKey("prospector.web_search.provider")] = Field(
         default="tavily", min_length=1, validation_alias="PROSPECTOR_WEB_SEARCH"
     )
+    # Off unless the files turn it on, because traces hold whole prompts and page text.
+    tracing: Annotated[bool, ConfigKey("prospector.tracing.enabled")] = Field(
+        default=False, validation_alias="PROSPECTOR_TRACING"
+    )
     operator_contact: Annotated[str | None, ConfigKey("prospector.identity.operator_contact")] = (
         Field(default=None, validation_alias="PROSPECTOR_OPERATOR_CONTACT")
     )

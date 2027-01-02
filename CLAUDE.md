@@ -53,9 +53,9 @@ It is standalone: do not import from or reference any other repository.
 `.claude/skills/langfuse/` is a copy of Langfuse's own skill (see `.claude/skills/README.md`). Use it for
 Langfuse docs and for reading traces. Where it disagrees with this repo, this repo wins:
 - Trace with `TracedProvider` from `agents_common`, not a framework integration or LangChain callback (`docs/decisions/0009-prospector-live-test-tracing.md`).
-- Prospector's live tests are traced, and its real research may be too, page text included
-  (`docs/decisions/0012-prospector-gemini-for-research.md`). Do not trace anything else, or run live tests to
-  check a trace, unless asked: traces hold whole prompts, and live tests cost money.
+- Prospector's live tests and paid commands are traced, page text included. `prospector.tracing.enabled` turns
+  this off for the commands (`docs/decisions/0013-prospector-traces-real-runs.md`). Do not trace anything else, or
+  run live tests or paid commands to check a trace, unless asked: traces hold whole prompts, and both cost money.
 - Prompts stay in each agent's `prompts/`. Do not move them to Langfuse prompt management.
 - The server is `langfuse_base_url` in `agents/conf/base/settings.yaml` (US), not the EU one in the skill's examples.
   Never put `LANGFUSE_BASE_URL` or `LANGFUSE_HOST` in `.env`, as the skill suggests: settings refuse the first, and `.env` is for secrets.

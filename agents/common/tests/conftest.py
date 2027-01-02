@@ -13,6 +13,7 @@ from common_world import SCHEMA, Base, ModelCall, make_models  # noqa: E402
 from agents_common.db import SessionFactory, make_engine, make_session_factory  # noqa: E402
 from agents_common.llm.call_log import CallLog  # noqa: E402
 from agents_common.llm.config import ModelConfig  # noqa: E402
+from agents_common.testing import sent_traces  # noqa: E402, F401  (used by name)
 
 
 @pytest.fixture

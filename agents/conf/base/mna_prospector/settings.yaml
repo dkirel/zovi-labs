@@ -11,6 +11,12 @@ prospector:
     # Works with any model: tavily, native (the model provider's own, anthropic only) or off.
     provider: tavily
 
+  tracing:
+    # Records every model call and search of a paid command in Langfuse, with whole prompts and the
+    # text of fetched pages. Needs the LANGFUSE_ keys in .env; without them nothing is traced.
+    # Live tests do not use this: they trace whenever there are keys.
+    enabled: true
+
   # How Prospector introduces itself to the sites it reads. Both are optional.
   # Set them in conf/local/, to keep contact details out of git.
   identity:

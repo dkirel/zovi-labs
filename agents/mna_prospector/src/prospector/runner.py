@@ -45,6 +45,9 @@ class RunResult:
     brand: str
     status: str
     cost_usd: float
+    stop_reason: str | None = None
+    # Not the same as the status, which keeps an outcome that was stored before the failure.
+    failed: bool = False
 
 
 def queue_url(services: Services, url: str, name: str | None = None) -> uuid.UUID:
@@ -153,7 +156,20 @@ def execute_run(
     `RunTakenError`, and changes nothing more, if another command has or may have the run.
     """
     with _claim(services, run_id, retry_failed) as lock:
-        return _execute(services, graph, run_id, lock)
+        with services.sessions() as session:
+            brand = session.get_one(Run, run_id).candidate.brand.name
+        with services.tracing.trace(brand, {"business": brand}) as store_result:
+            result = _execute(services, graph, run_id, lock)
+            # Most failures are stored on the run, so the trace would not see them raised.
+            store_result(
+                {
+                    "status": result.status,
+                    "cost_usd": result.cost_usd,
+                    "stop_reason": result.stop_reason,
+                },
+                error=result.stop_reason if result.failed else None,
+            )
+            return result
 
 
 @contextmanager
@@ -280,7 +296,14 @@ def _result(services: Services, run_id: uuid.UUID) -> RunResult:
         run = session.get_one(Run, run_id)
         run.cost_usd = cost
         status = "paused" if run.status == "paused" else run.candidate.status
-        return RunResult(run.id, run.candidate.brand.name, status, cost)
+        return RunResult(
+            run.id,
+            run.candidate.brand.name,
+            status,
+            cost,
+            stop_reason=run.stop_reason,
+            failed=run.status == "failed",
+        )
 
 
 def _campaign_id(session: Session, config: ResolvedConfig) -> uuid.UUID | None:

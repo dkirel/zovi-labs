@@ -22,3 +22,4 @@ Design notes and decisions.
 - [0010: What agents share is in agents/common](decisions/0010-agents-common-package.md)
 - [0011: One command per run, and costs counted before they are known](decisions/0011-agent-runs-and-call-costs.md)
 - [0012: Prospector uses Gemini for real research](decisions/0012-prospector-gemini-for-research.md)
+- [0013: Prospector traces real runs by default](decisions/0013-prospector-traces-real-runs.md)

@@ -12,6 +12,7 @@ from agents_common.testing import (  # noqa: F401  (the fixtures are used by nam
     fail_skipped_postgres_test,
     langfuse,
     require_test_database,
+    sent_traces,
     session_id,
     traced,
 )

@@ -15,6 +15,12 @@ from agents_common.db import open_sessions
 from agents_common.llm.call_log import SHORT_KEY
 from agents_common.llm.errors import BudgetExceededError, PricingError
 from agents_common.llm.providers import api_key, require_search_key
+from agents_common.llm.tracing import (
+    NOT_TRACED,
+    TraceSession,
+    open_langfuse,
+    open_trace_session,
+)
 from agents_common.utils.clock import utc_now
 from prospector.config import ResolvedConfig, load_config
 from prospector.db.models import SCHEMA, Campaign, Candidate
@@ -42,6 +48,9 @@ from prospector.steps.screen import screen as run_screening
 from workflows_shared.logging import set_log_level
 
 app = typer.Typer(no_args_is_help=True, pretty_exceptions_show_locals=False, help=__doc__)
+
+# Where the traces of these commands are in Langfuse. Live tests have their own environment.
+TRACE_ENVIRONMENT = "prospector"
 
 CampaignOption = Annotated[str, typer.Option(help="Name of a file in campaigns/ in the config.")]
 MaxCostOption = Annotated[float, typer.Option(min=0.01, help="Hard spending limit in USD.")]
@@ -81,6 +90,16 @@ def _friendly_errors() -> Iterator[None]:
         raise typer.Exit(1) from None
 
 
+@contextmanager
+def _tracing(paid: bool = True) -> Iterator[TraceSession]:
+    """Trace a command that makes model calls. Keys that do not work stop it before the first."""
+    settings = ProspectorSettings()
+    with open_trace_session(
+        settings, TRACE_ENVIRONMENT, enabled=paid and settings.tracing, tell=typer.echo
+    ) as session:
+        yield session
+
+
 def _sync(campaign: str, overture_path: str | None, refresh: bool) -> None:
     config = load_config(campaign)
     sessions = open_sessions(ProspectorSettings().database_url, SCHEMA)
@@ -106,9 +125,9 @@ def sync(
 @app.command()
 @_friendly_errors()
 def check(campaign: CampaignOption = "v1") -> None:
-    """Check config, prices, the database and the API key. Makes no paid call."""
+    """Check config, prices, the database, the API key and tracing. Makes no paid call."""
     settings = ProspectorSettings()
-    services = open_services(campaign, 0.01)
+    services = open_services(campaign, 0.01, NOT_TRACED)
     with services.sessions() as session:
         session.execute(select(func.count()).select_from(Campaign))
     config = services.config
@@ -128,10 +147,20 @@ def check(campaign: CampaignOption = "v1") -> None:
         )
         typer.echo(f"Web search: {searcher}, for {scope}, {_key_state(searcher, settings)}")
     typer.echo(f"Operator contact: {settings.operator_contact or 'not set'}")
+    typer.echo(f"Tracing: {_tracing_state(settings)}")
 
 
 def _require_search_key(campaign: str) -> None:
     require_search_key(load_config(campaign).models, ProspectorSettings())
+
+
+def _tracing_state(settings: ProspectorSettings) -> str:
+    """Signs in to Langfuse, which is free and records nothing."""
+    if not settings.tracing:
+        return "off"
+    if open_langfuse(settings, TRACE_ENVIRONMENT) is None:
+        return "on, but nothing is traced: no Langfuse keys in .env"
+    return f"on, signed in to Langfuse at {settings.langfuse_base_url}"
 
 
 def _key_state(provider: str, settings: ProspectorSettings) -> str:
@@ -156,7 +185,8 @@ def discover(
     """Find businesses from Overture Maps and web search, and group them into brands."""
     if paid and load_config(campaign).models.search_in_discovery:
         _require_search_key(campaign)
-    _discover(open_services(campaign, max_cost), overture_path, paid)
+    with _tracing(paid) as tracing:
+        _discover(open_services(campaign, max_cost, tracing), overture_path, paid)
 
 
 def _discover(services: Services, overture_path: str | None, paid: bool) -> None:
@@ -187,7 +217,8 @@ def screen(
     limit: Annotated[int | None, typer.Option(min=1, help="Home pages to read now.")] = None,
 ) -> None:
     """Read home pages and drop clear mismatches. Doubtful businesses are kept."""
-    _screen(open_services(campaign, max_cost), limit)
+    with _tracing() as tracing:
+        _screen(open_services(campaign, max_cost, tracing), limit)
 
 
 def _screen(services: Services, limit: int | None) -> None:
@@ -218,11 +249,12 @@ def run(
         raise ValueError("--max-cost is required for paid runs")
     if not dry_run:
         _require_search_key(campaign)
-    services = open_services(campaign, max_cost or 0.01)
-    if dry_run:
-        _dry_run(services, limit, retry_failed)
-        return
-    _investigate(services, limit, concurrency, force_brief, retry_failed)
+    with _tracing(paid=not dry_run) as tracing:
+        services = open_services(campaign, max_cost or 0.01, tracing)
+        if dry_run:
+            _dry_run(services, limit, retry_failed)
+        else:
+            _investigate(services, limit, concurrency, force_brief, retry_failed)
 
 
 def _echo_result(result: RunResult) -> None:
@@ -277,17 +309,18 @@ def run_one(
 ) -> None:
     """Research one business from its website and write the report."""
     _require_search_key(campaign)
-    services = open_services(campaign, max_cost)
-    candidate_id = queue_url(services, url, name)
-    with services.sessions() as session:
-        busy = session.get_one(Candidate, candidate_id).status == "investigating"
-    if busy:
-        raise ValueError("this business has an interrupted run; use `prospector run`")
-    with open_checkpointer(ProspectorSettings()) as checkpointer:
-        run_id = start_run(services, candidate_id, force_brief=force_brief)
-        result = execute_run(services, build_graph(services, checkpointer), run_id)
-    _echo_result(result)
-    _write_report(services)
+    with _tracing() as tracing:
+        services = open_services(campaign, max_cost, tracing)
+        candidate_id = queue_url(services, url, name)
+        with services.sessions() as session:
+            busy = session.get_one(Candidate, candidate_id).status == "investigating"
+        if busy:
+            raise ValueError("this business has an interrupted run; use `prospector run`")
+        with open_checkpointer(ProspectorSettings()) as checkpointer:
+            run_id = start_run(services, candidate_id, force_brief=force_brief)
+            result = execute_run(services, build_graph(services, checkpointer), run_id)
+        _echo_result(result)
+        _write_report(services)
 
 
 @app.command()
@@ -303,12 +336,14 @@ def prospect(
 ) -> None:
     """Do everything: discover, screen, investigate and write the lead report."""
     _require_search_key(campaign)
-    _sync(campaign, overture_path, refresh=False)
-    services = open_services(campaign, max_cost)
-    _discover(services, overture_path, paid=True)
-    _screen(services, screen_limit)
-    _investigate(services, limit, concurrency, force_brief, retry_failed=False)
-    _write_report(services)
+    # Opened first, so that Langfuse keys that do not work are noticed before the long sync.
+    with _tracing() as tracing:
+        _sync(campaign, overture_path, refresh=False)
+        services = open_services(campaign, max_cost, tracing)
+        _discover(services, overture_path, paid=True)
+        _screen(services, screen_limit)
+        _investigate(services, limit, concurrency, force_brief, retry_failed=False)
+        _write_report(services)
 
 
 @app.command()

@@ -1,6 +1,6 @@
 # 0009: Langfuse traces the Prospector live tests only
 
-Partly replaced by [0012](0012-prospector-gemini-for-research.md): real research may be traced too.
+Partly replaced by [0012](0012-prospector-gemini-for-research.md): real research may be traced too. [0013](0013-prospector-traces-real-runs.md) adds the setting, which is on.
 
 ## Context
 

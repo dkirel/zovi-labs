@@ -79,7 +79,7 @@ Targets are starting assumptions. Report actual counts, not only percentages, be
 | Review UI | A separate app, `apps/prospector-review/`: FastAPI, Jinja2, HTMX (no JavaScript build step) |
 | CLI | Typer, command name `prospector` |
 | Local environment | The Postgres service in `deploy/docker-compose.yml` |
-| Tracing | Langfuse, for the live tests. The pages they read are made up, and the one real web search has a fixed, harmless query. Real research may be traced too, page text included (decision 0012), but the commands do not do it by themselves. The `model_calls` table is the cost record |
+| Tracing | Langfuse, for the live tests and for paid commands, page text included (decision 0013). `prospector.tracing.enabled` turns it off for the commands. The `model_calls` table is the cost record |
 
 Application data uses Postgres even locally. Only the LangGraph checkpointer switches between SQLite and Postgres. Accept the plain `postgresql://` form of `DATABASE_URL` and select the `psycopg` 3 driver in code.
 
@@ -159,7 +159,7 @@ Enforce transitions in one function and test them. A decision of "needs research
 
 ```
 agents/conf/base/mna_prospector/   # agents/conf/local/mna_prospector/ overrides it, git-ignored
-  settings.yaml              # runtime settings: model profile, search, paths
+  settings.yaml              # runtime settings: model profile, search, tracing, paths
   policy.yaml                # evidence and recommendation floors for every campaign
   models/                    # one profile per provider: model per role, prices, limits
   sources.yaml               # blocked domains, rate limits, data sources and thresholds

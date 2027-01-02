@@ -11,6 +11,7 @@ from agents_common.llm.costs import CostMeter, check_pricing
 from agents_common.llm.gateway import CallContext, ModelGateway
 from agents_common.llm.provider import SearchHit
 from agents_common.llm.providers import make_provider, make_search_provider
+from agents_common.llm.tracing import NOT_TRACED, TraceSession
 from agents_common.utils.clock import utc_now
 from agents_common.utils.urls import url_matches
 from agents_common.web.fetch import Fetcher
@@ -33,6 +34,7 @@ class Services:
     documents: DocumentStore
     reference: ReferenceData
     now: Callable[[], datetime] = utc_now
+    tracing: TraceSession = NOT_TRACED
 
     @property
     def today(self) -> date:
@@ -45,18 +47,22 @@ class Services:
         return [hit for hit in hits if not url_matches(hit.url, blocked)]
 
 
-def open_services(campaign: str, max_cost: float) -> Services:
-    """Connect a campaign to the real database, model provider and web."""
+def open_services(campaign: str, max_cost: float, tracing: TraceSession) -> Services:
+    """Connect a campaign to the real database, model provider and web.
+
+    Pass `NOT_TRACED` only if no model call will be made.
+    """
     settings = ProspectorSettings()
     config = load_config(campaign, settings.config_dir)
     check_pricing(config.models, settings.pricing_review_days, utc_now().date())
     sessions = open_sessions(settings.database_url, SCHEMA)
+    search_provider = make_search_provider(config.models, settings)
     gateway = make_gateway(
-        make_provider(config.models, settings),
+        tracing.wrap(make_provider(config.models, settings), config.models),
         sessions,
         config.models,
         CostMeter("command", max_cost),
-        make_search_provider(config.models, settings),
+        tracing.wrap(search_provider, config.models) if search_provider else None,
     )
     fetcher = Fetcher(
         config.sources.fetch,
@@ -65,4 +71,5 @@ def open_services(campaign: str, max_cost: float) -> Services:
         proxy=settings.fetch_proxy,
     )
     documents = DocumentStore(fetcher, sessions, config.sources.fetch.cache_days, utc_now)
-    return Services(config, sessions, gateway, documents, load_reference(sessions, config))
+    reference = load_reference(sessions, config)
+    return Services(config, sessions, gateway, documents, reference, tracing=tracing)

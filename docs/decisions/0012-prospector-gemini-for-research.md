@@ -1,5 +1,7 @@
 # 0012: Prospector uses Gemini for real research
 
+Partly replaced by [0013](0013-prospector-traces-real-runs.md): the commands now trace by themselves.
+
 ## Context
 
 The Gemini profile was meant for cheap tests, with Anthropic as the default for real briefs. Prospector is a pet project for now, so low cost matters more than the best model or strict privacy. The chosen model was also set in several places that could disagree.

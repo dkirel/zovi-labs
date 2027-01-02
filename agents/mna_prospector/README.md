@@ -29,7 +29,7 @@ It runs end to end, but it has only been tested offline, with a scripted model a
 | M3 Business registries and Form D | Not built. The report says these were not checked |
 | M4 Investigator with budgets and resume | Built. No live run yet |
 | M5 Review UI | Not built. The report file stands in for it |
-| M6 Evals, Docker image, tracing | The Docker image, and tracing of the live tests |
+| M6 Evals, Docker image, tracing | The Docker image, and tracing |
 
 Pages that need JavaScript to show their text are not rendered, so some modern sites give little evidence.
 
@@ -42,7 +42,7 @@ Run everything from inside the repository. `make` needs its root.
 3. `docker compose -f deploy/docker-compose.yml up -d postgres`
 4. `make migrate`
 5. `uv run prospector sync` fetches the reference data described below. It is free and takes a few minutes the first time.
-6. `uv run prospector check` confirms the config, prices, database and key without spending anything.
+6. `uv run prospector check` confirms the config, prices, database, key and [tracing](#tracing) without spending anything.
 
 ### With Docker only
 
@@ -98,6 +98,28 @@ This discovers, screens and investigates, then writes the report to `agents/mna_
 - `screen`, `run` and `run-one` can overlap on one database. Each skips the businesses that another command has or has dealt with. Do not run two of `sync`, `discover` or `prospect` at once.
 - A call that was cut off counts as the most it may have cost, so reported costs can be higher than the bill.
 - Paid commands stop if the prices in the model profile are older than `prospector.models.pricing_review_days`, 90 days by default.
+
+## Tracing
+
+Paid commands record every model call and search in [Langfuse](https://langfuse.com), with the prompt, answer, tokens and cost. To set it up:
+
+1. Sign up in the US region, at [us.cloud.langfuse.com](https://us.cloud.langfuse.com). The free plan is enough. Create a project, and an API key in its settings.
+2. Set `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` in `.env`.
+3. Only for a project in another region or on your own server (Langfuse 4.59 or later, which our SDK needs), set its address in `agents/conf/local/settings.yaml`, for example:
+
+   ```yaml
+   observability:
+     langfuse_base_url: https://cloud.langfuse.com
+   ```
+
+4. `uv run prospector check` signs in and shows the state of tracing. It records nothing.
+
+Traces are in the `prospector` environment. Each command is one session and prints its name. Each investigated business is one trace with all its calls, its status and why it stopped. A failed one has the level `ERROR`. A call from discovery or screening is a trace of its own.
+
+- **Data:** traces hold whole prompts, including the text of fetched pages ([0013](../../docs/decisions/0013-prospector-traces-real-runs.md)). API keys, and passwords in `DATABASE_URL` and `PROSPECTOR_FETCH_PROXY`, are replaced by `[secret]`.
+- **Turn it off:** set `prospector.tracing.enabled: false` in `agents/conf/local/mna_prospector/settings.yaml`. Then nothing connects to Langfuse.
+- **Keys:** without any, commands work and say that they are not traced. With only one, or keys that do not work, paid commands stop before the first paid call.
+- **Not traced:** commands that make no model calls, `run --dry-run` and `discover --free` included.
 
 ## Switch models
 
@@ -183,15 +205,4 @@ Tests use synthetic pages and a scripted model. They never use the network or a 
 make test-live
 ```
 
-This sends real, paid requests to the model profile you chose. To see every call in [Langfuse](https://langfuse.com), with its prompt, answer, tokens and cost:
-
-1. Sign up in the US region, at [us.cloud.langfuse.com](https://us.cloud.langfuse.com). The free plan is enough. Create a project, and an API key in its settings.
-2. Set `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` in `.env`.
-3. Only for a project in another region or on your own server (Langfuse 4.59 or later, which our SDK needs), set its address in `agents/conf/local/settings.yaml`, for example:
-
-   ```yaml
-   observability:
-     langfuse_base_url: https://cloud.langfuse.com
-   ```
-
-Each test prints a link to its trace. Traces are in the `live-tests` environment, and one `make test-live` is one session. Without keys the tests run untraced and say so. With keys that do not work they fail before any paid call. Other commands do not trace by themselves, but [real research may be traced](../../docs/decisions/0012-prospector-gemini-for-research.md).
+This sends real, paid requests to the model profile you chose. They are traced whenever `.env` has Langfuse keys (see [Tracing](#tracing)), whatever `prospector.tracing.enabled` says. Each test prints a link to its trace. Traces are in the `live-tests` environment, and one `make test-live` is one session. Without keys the tests run untraced and say so. With keys that do not work they fail before any paid call.
