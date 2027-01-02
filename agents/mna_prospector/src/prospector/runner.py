@@ -45,6 +45,7 @@ class RunResult:
     brand: str
     status: str
     cost_usd: float
+    stop_reason: str | None = None
 
 
 def queue_url(services: Services, url: str, name: str | None = None) -> uuid.UUID:
@@ -157,7 +158,15 @@ def execute_run(
             brand = session.get_one(Run, run_id).candidate.brand.name
         with services.tracing.trace(brand, {"business": brand}) as store_result:
             result = _execute(services, graph, run_id, lock)
-            store_result({"status": result.status, "cost_usd": result.cost_usd})
+            # Most failures are stored on the run, so the trace would not see them raised.
+            store_result(
+                {
+                    "status": result.status,
+                    "cost_usd": result.cost_usd,
+                    "stop_reason": result.stop_reason,
+                },
+                error=result.stop_reason if result.status == "failed" else None,
+            )
             return result
 
 
@@ -285,7 +294,7 @@ def _result(services: Services, run_id: uuid.UUID) -> RunResult:
         run = session.get_one(Run, run_id)
         run.cost_usd = cost
         status = "paused" if run.status == "paused" else run.candidate.status
-        return RunResult(run.id, run.candidate.brand.name, status, cost)
+        return RunResult(run.id, run.candidate.brand.name, status, cost, run.stop_reason)
 
 
 def _campaign_id(session: Session, config: ResolvedConfig) -> uuid.UUID | None:

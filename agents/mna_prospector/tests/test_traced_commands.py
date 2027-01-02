@@ -154,6 +154,28 @@ def test_a_spent_budget_still_sends_the_traces(
     assert "investigate" in {span.name for span in sent_traces.get_finished_spans()}
 
 
+def test_a_failed_investigation_shows_as_an_error_with_its_reason(
+    provider: FakeProvider, sent_traces: InMemorySpanExporter
+) -> None:
+    command(SCREEN)
+    sent_traces.clear()
+
+    def break_verification(request: ProviderRequest) -> None:
+        if request.role == "verify":
+            raise ValueError("no usable answer")
+
+    provider.before_send = break_verification
+    command([*RUN, "--concurrency", "1"])
+    roots = [span for span in sent_traces.get_finished_spans() if not span.parent]
+    assert attribute(roots, "langfuse.observation.level") == {"ERROR"}
+    assert attribute(roots, "langfuse.observation.status_message") == {
+        "ValueError: no usable answer"
+    }
+    for root in roots:
+        result = str((root.attributes or {})["langfuse.observation.output"])
+        assert "ValueError: no usable answer" in result
+
+
 def test_without_keys_a_command_works_and_says_it_is_not_traced(provider: FakeProvider) -> None:
     assert "Not traced: no Langfuse keys in .env" in command(SCREEN)
     assert provider.requests

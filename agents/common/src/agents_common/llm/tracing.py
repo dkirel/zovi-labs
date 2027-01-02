@@ -112,10 +112,13 @@ class TraceSession:
         return _SessionProvider(TracedProvider(provider, models, self._langfuse), self._session_id)
 
     @contextmanager
-    def trace(self, name: str, details: Any = None) -> Iterator[Callable[[Any], object]]:
-        """Make one trace of the calls inside. Yields a function that stores the trace's result."""
+    def trace(self, name: str, details: Any = None) -> Iterator[Callable[..., object]]:
+        """Make one trace of the calls inside. Yields a function that stores the trace's result.
+
+        Give it `error=` when the work failed without raising, so that the trace shows as an error.
+        """
         if self._langfuse is None:
-            yield lambda result: None
+            yield lambda result, error=None: None
             return
         name = name[:MAX_TRACE_NAME]
         with (
@@ -123,7 +126,9 @@ class TraceSession:
             self._langfuse.start_as_current_observation(name=name, input=details) as root,
         ):
             try:
-                yield lambda result: root.update(output=result)
+                yield lambda result, error=None: root.update(
+                    output=result, level="ERROR" if error else None, status_message=error
+                )
             except Exception as error:
                 root.update(level="ERROR", status_message=_describe(error))
                 raise
