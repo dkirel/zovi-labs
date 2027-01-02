@@ -76,7 +76,7 @@ with open_trace_session(settings, "my-agent", enabled=settings.tracing, tell=pri
         store_result(work(provider))
 ```
 
-The command is one Langfuse session, also for calls from worker threads, and each `trace` groups the calls inside it. Traces are sent when the command ends, also after an error. Without keys, or when not enabled, the same code runs untraced.
+The command is one Langfuse session, also for calls from worker threads, and each `trace` groups the calls inside it. An error raised inside a `trace` marks it as failed. Work that returns its failures instead passes the reason as `store_result(result, error=reason)`. Traces are sent when the command ends, also after an error. Without keys, or when not enabled, the same code runs untraced.
 
 For live tests, import the fixtures from `agents_common.testing`, as Prospector's `tests/test_live.py` does.
 

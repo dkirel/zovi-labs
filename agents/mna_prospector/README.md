@@ -114,7 +114,7 @@ Paid commands record every model call and search in [Langfuse](https://langfuse.
 
 4. `uv run prospector check` signs in and shows the state of tracing. It records nothing.
 
-Traces are in the `prospector` environment. Each command is one session and prints its name. Each investigated business is one trace with all its calls. A call from discovery or screening is a trace of its own.
+Traces are in the `prospector` environment. Each command is one session and prints its name. Each investigated business is one trace with all its calls, its status and why it stopped. A failed one has the level `ERROR`. A call from discovery or screening is a trace of its own.
 
 - **Data:** traces hold whole prompts, including the text of fetched pages ([0013](../../docs/decisions/0013-prospector-traces-real-runs.md)).
 - **Turn it off:** set `prospector.tracing.enabled: false` in `agents/conf/local/mna_prospector/settings.yaml`. Then nothing connects to Langfuse.

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import json
+from collections.abc import Mapping, Sequence
 from functools import partial
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import httpx
 import pytest
@@ -33,8 +34,10 @@ from prospector.cli import app
 from prospector.config import load_config
 from prospector.db.models import Brand, Candidate
 from prospector.db.queries import save_campaign
+from prospector.nodes import Nodes
 from prospector.services import open_services
 from prospector.settings import ProspectorSettings
+from prospector.state import ProspectorState
 from prospector.status import add_candidate
 
 SCREEN = ["screen", "--campaign", "diners", "--max-cost", "50"]
@@ -104,6 +107,12 @@ def attribute(spans: Sequence[ReadableSpan], name: str) -> set[object]:
     return {cast(object, (span.attributes or {}).get(name)) for span in spans}
 
 
+def only_root(sent_traces: InMemorySpanExporter) -> Mapping[str, object]:
+    """The attributes of the root of the only trace."""
+    [root] = [span for span in sent_traces.get_finished_spans() if not span.parent]
+    return root.attributes or {}
+
+
 def test_each_command_is_a_session_and_each_business_a_trace(
     provider: FakeProvider, sent_traces: InMemorySpanExporter
 ) -> None:
@@ -142,6 +151,53 @@ def test_a_provider_that_stops_the_command_still_leaves_its_trace(
     assert "Error: the daily quota is used up" in command([*RUN, "--concurrency", "1"], 1)
     [found] = by_trace(sent_traces.get_finished_spans()).values()
     assert attribute(found, "langfuse.observation.level") == {"ERROR"}
+
+
+def test_a_failed_investigation_is_an_error_with_its_reason(
+    provider: FakeProvider, sent_traces: InMemorySpanExporter
+) -> None:
+    command(SCREEN)
+    sent_traces.clear()
+
+    def break_verify(request: ProviderRequest) -> None:
+        if request.role == "verify":
+            raise ValueError("no such quote")
+
+    provider.before_send = break_verify
+    command([*RUN, "--limit", "1"])
+    root = only_root(sent_traces)
+    assert root["langfuse.observation.level"] == "ERROR"
+    assert root["langfuse.observation.status_message"] == "ValueError: no such quote"
+    output = json.loads(str(root["langfuse.observation.output"]))
+    assert (output["status"], output["stop_reason"]) == ("failed", "ValueError: no such quote")
+
+
+def test_a_failure_after_the_outcome_is_still_an_error(
+    provider: FakeProvider, sent_traces: InMemorySpanExporter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    command(SCREEN)
+    sent_traces.clear()
+    finish = Nodes.finish
+
+    def finish_and_fail(self: Nodes, state: ProspectorState) -> dict[str, Any]:
+        finish(self, state)
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Nodes, "finish", finish_and_fail)
+    command([*RUN, "--limit", "1"])
+    root = only_root(sent_traces)
+    assert json.loads(str(root["langfuse.observation.output"]))["status"] != "failed"
+    assert root["langfuse.observation.level"] == "ERROR"
+    assert root["langfuse.observation.status_message"] == "OSError: disk full"
+
+
+def test_a_finished_investigation_is_not_an_error(
+    provider: FakeProvider, sent_traces: InMemorySpanExporter
+) -> None:
+    command(SCREEN)
+    sent_traces.clear()
+    command([*RUN, "--limit", "1"])
+    assert only_root(sent_traces).get("langfuse.observation.level") != "ERROR"
 
 
 def test_a_spent_budget_still_sends_the_traces(
