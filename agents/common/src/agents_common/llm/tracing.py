@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import Any
 
 from langfuse import Langfuse, LangfuseSpan, propagate_attributes
 
@@ -95,12 +95,6 @@ class TracedProvider:
             return reply
 
 
-class StoreResult(Protocol):
-    """Stores a trace's result. `error` marks it as failed, for work that returns its failures."""
-
-    def __call__(self, result: Any, *, error: str | None = None) -> None: ...
-
-
 class TraceSession:
     """Groups what one command sends in one Langfuse session, also from worker threads.
 
@@ -118,31 +112,26 @@ class TraceSession:
         return _SessionProvider(TracedProvider(provider, models, self._langfuse), self._session_id)
 
     @contextmanager
-    def trace(self, name: str, details: Any = None) -> Iterator[StoreResult]:
-        """Make one trace of the calls inside. Yields a function that stores the trace's result."""
+    def trace(self, name: str, details: Any = None) -> Iterator[Callable[..., object]]:
+        """Make one trace of the calls inside. Yields a function that stores the trace's result.
+
+        Give it `error=` when the work failed without raising, so that the trace shows as an error.
+        """
         if self._langfuse is None:
-            yield _store_nothing
+            yield lambda result, error=None: None
             return
         name = name[:MAX_TRACE_NAME]
         with (
             propagate_attributes(session_id=self._session_id, trace_name=name),
             self._langfuse.start_as_current_observation(name=name, input=details) as root,
         ):
-
-            def store_result(result: Any, *, error: str | None = None) -> None:
-                root.update(output=result)
-                if error is not None:
-                    root.update(level="ERROR", status_message=error)
-
             try:
-                yield store_result
+                yield lambda result, error=None: root.update(
+                    output=result, level="ERROR" if error else None, status_message=error
+                )
             except Exception as error:
                 root.update(level="ERROR", status_message=_describe(error))
                 raise
-
-
-def _store_nothing(result: Any, *, error: str | None = None) -> None:
-    pass
 
 
 NOT_TRACED = TraceSession(None)

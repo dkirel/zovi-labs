@@ -160,14 +160,14 @@ def execute_run(
             brand = session.get_one(Run, run_id).candidate.brand.name
         with services.tracing.trace(brand, {"business": brand}) as store_result:
             result = _execute(services, graph, run_id, lock)
-            # `_execute` stores most errors on the run instead of raising them.
+            # Most failures are stored on the run, so the trace would not see them raised.
             store_result(
                 {
                     "status": result.status,
                     "cost_usd": result.cost_usd,
                     "stop_reason": result.stop_reason,
                 },
-                error=(result.stop_reason or "failed") if result.failed else None,
+                error=result.stop_reason if result.failed else None,
             )
             return result
 

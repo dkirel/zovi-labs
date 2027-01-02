@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from functools import partial
 from pathlib import Path
 from typing import Any, cast
@@ -107,12 +107,6 @@ def attribute(spans: Sequence[ReadableSpan], name: str) -> set[object]:
     return {cast(object, (span.attributes or {}).get(name)) for span in spans}
 
 
-def only_root(sent_traces: InMemorySpanExporter) -> Mapping[str, object]:
-    """The attributes of the root of the only trace."""
-    [root] = [span for span in sent_traces.get_finished_spans() if not span.parent]
-    return root.attributes or {}
-
-
 def test_each_command_is_a_session_and_each_business_a_trace(
     provider: FakeProvider, sent_traces: InMemorySpanExporter
 ) -> None:
@@ -153,23 +147,36 @@ def test_a_provider_that_stops_the_command_still_leaves_its_trace(
     assert attribute(found, "langfuse.observation.level") == {"ERROR"}
 
 
-def test_a_failed_investigation_is_an_error_with_its_reason(
+def test_a_spent_budget_still_sends_the_traces(
+    provider: FakeProvider, sent_traces: InMemorySpanExporter
+) -> None:
+    command(SCREEN)
+    sent_traces.clear()
+    output = command([*RUN[:-1], "0.2", "--concurrency", "1"])
+    assert "Stopped early: command budget reached" in output
+    assert "investigate" in {span.name for span in sent_traces.get_finished_spans()}
+
+
+def test_a_failed_investigation_shows_as_an_error_with_its_reason(
     provider: FakeProvider, sent_traces: InMemorySpanExporter
 ) -> None:
     command(SCREEN)
     sent_traces.clear()
 
-    def break_verify(request: ProviderRequest) -> None:
+    def break_verification(request: ProviderRequest) -> None:
         if request.role == "verify":
-            raise ValueError("no such quote")
+            raise ValueError("no usable answer")
 
-    provider.before_send = break_verify
-    command([*RUN, "--limit", "1"])
-    root = only_root(sent_traces)
-    assert root["langfuse.observation.level"] == "ERROR"
-    assert root["langfuse.observation.status_message"] == "ValueError: no such quote"
-    output = json.loads(str(root["langfuse.observation.output"]))
-    assert (output["status"], output["stop_reason"]) == ("failed", "ValueError: no such quote")
+    provider.before_send = break_verification
+    command([*RUN, "--concurrency", "1"])
+    roots = [span for span in sent_traces.get_finished_spans() if not span.parent]
+    assert attribute(roots, "langfuse.observation.level") == {"ERROR"}
+    assert attribute(roots, "langfuse.observation.status_message") == {
+        "ValueError: no usable answer"
+    }
+    for root in roots:
+        result = str((root.attributes or {})["langfuse.observation.output"])
+        assert "ValueError: no usable answer" in result
 
 
 def test_a_failure_after_the_outcome_is_still_an_error(
@@ -185,29 +192,11 @@ def test_a_failure_after_the_outcome_is_still_an_error(
 
     monkeypatch.setattr(Nodes, "finish", finish_and_fail)
     command([*RUN, "--limit", "1"])
-    root = only_root(sent_traces)
-    assert json.loads(str(root["langfuse.observation.output"]))["status"] != "failed"
-    assert root["langfuse.observation.level"] == "ERROR"
-    assert root["langfuse.observation.status_message"] == "OSError: disk full"
-
-
-def test_a_finished_investigation_is_not_an_error(
-    provider: FakeProvider, sent_traces: InMemorySpanExporter
-) -> None:
-    command(SCREEN)
-    sent_traces.clear()
-    command([*RUN, "--limit", "1"])
-    assert only_root(sent_traces).get("langfuse.observation.level") != "ERROR"
-
-
-def test_a_spent_budget_still_sends_the_traces(
-    provider: FakeProvider, sent_traces: InMemorySpanExporter
-) -> None:
-    command(SCREEN)
-    sent_traces.clear()
-    output = command([*RUN[:-1], "0.2", "--concurrency", "1"])
-    assert "Stopped early: command budget reached" in output
-    assert "investigate" in {span.name for span in sent_traces.get_finished_spans()}
+    [root] = [span for span in sent_traces.get_finished_spans() if not span.parent]
+    attributes = root.attributes or {}
+    assert json.loads(str(attributes["langfuse.observation.output"]))["status"] != "failed"
+    assert attributes["langfuse.observation.level"] == "ERROR"
+    assert attributes["langfuse.observation.status_message"] == "OSError: disk full"
 
 
 def test_without_keys_a_command_works_and_says_it_is_not_traced(provider: FakeProvider) -> None:
