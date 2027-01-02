@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from functools import partial
 from pathlib import Path
+from typing import cast
 
 import httpx
 import pytest
@@ -100,7 +101,7 @@ def by_trace(spans: Sequence[ReadableSpan]) -> dict[str, list[ReadableSpan]]:
 
 
 def attribute(spans: Sequence[ReadableSpan], name: str) -> set[object]:
-    return {(span.attributes or {}).get(name) for span in spans}
+    return {cast(object, (span.attributes or {}).get(name)) for span in spans}
 
 
 def test_each_command_is_a_session_and_each_business_a_trace(

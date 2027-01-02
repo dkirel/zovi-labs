@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import json
-from concurrent.futures import ThreadPoolExecutor
-from typing import Any
+from concurrent.futures import Future, ThreadPoolExecutor
+from typing import Any, cast
 
 import pytest
 from langfuse import Langfuse
@@ -176,7 +176,9 @@ def test_a_session_groups_calls_from_worker_threads(
         open_trace_session(AgentSettings(), "test", enabled=True, tell=told.append) as session,
         ThreadPoolExecutor(max_workers=2) as pool,
     ):
-        jobs = [pool.submit(research, session, name) for name in ("Café", "B" * 300)]
+        jobs: list[Future[Any]] = [
+            pool.submit(research, session, name) for name in ("Café", "B" * 300)
+        ]
         jobs.append(pool.submit(session.wrap(OneAnswer(REPLY), models).send, grade(models)))
         for job in jobs:
             job.result()
@@ -184,8 +186,12 @@ def test_a_session_groups_calls_from_worker_threads(
     spans = sent_traces.get_finished_spans()
     session_id = told[0].removeprefix("Langfuse session: ")
     assert session_id.startswith("test-")
-    assert {(span.attributes or {}).get("session.id") for span in spans} == {session_id}
-    assert {(span.attributes or {}).get("langfuse.environment") for span in spans} == {"test"}
+    assert {cast(object, (span.attributes or {}).get("session.id")) for span in spans} == {
+        session_id
+    }
+    assert {
+        cast(object, (span.attributes or {}).get("langfuse.environment")) for span in spans
+    } == {"test"}
     traces: dict[int, list[str]] = {}
     for span in spans:
         assert span.context
